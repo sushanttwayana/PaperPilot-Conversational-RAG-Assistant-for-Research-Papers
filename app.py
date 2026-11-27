@@ -6,11 +6,12 @@ from pathlib import Path
 
 import streamlit as st
 from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
 
 from backend.btw_handler import handle_btw
+from backend.llm_config import chat
 from backend.paper_loader import load_arxiv, load_document, load_webpage
 from backend.rag_graph import build_graph
+from backend.reranker import warm_up as warm_up_reranker
 from backend.vector_store import add_paper, list_papers
 
 st.set_page_config(page_title="Papeer", page_icon="📚", layout="centered")
@@ -18,11 +19,12 @@ st.set_page_config(page_title="Papeer", page_icon="📚", layout="centered")
 
 @st.cache_resource
 def get_graph():
+    warm_up_reranker()  # load once at startup instead of on the first question
     return build_graph()
 
 
 SESSIONS_FILE = Path("sessions.json")
-_rename_llm = ChatOpenAI(model="gpt-5-mini")
+_rename_llm = chat("utility")
 
 
 def load_sessions() -> dict:

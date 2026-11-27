@@ -6,6 +6,9 @@ __pycache__/
 # C extensions
 *.so
 
+## temp files
+test/
+
 # Distribution / packaging
 .Python
 build/
@@ -238,3 +241,6 @@ embedding_cache/
 
 # deep eval
 .deepeval/
+
+# reranker model download
+model_cache/

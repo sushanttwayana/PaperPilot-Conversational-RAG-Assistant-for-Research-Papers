@@ -1,3 +1,4 @@
+import logging
 import os
 import sqlite3
 import warnings
@@ -10,7 +11,6 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.tools import InjectedToolCallId, tool
-from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, MessagesState, StateGraph
 from langgraph.prebuilt import InjectedState, ToolNode, tools_condition
@@ -18,13 +18,16 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from tavily import TavilyClient
 
+from backend.llm_config import chat, structured, with_tools
 from backend.models import ClaimVerificationResult, RelevancyDecision, RouterDecision
+from backend.vector_store import paper_overviews
 from backend.vector_store import search as vs_search
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
-llm = ChatOpenAI(model="gpt-5.4-mini")
-
+# Each node uses the model tier suited to its job — see backend/llm_config.py.
+generator_llm = chat("generator")
 
 # ── State ─────────────────────────────────────────────────────────────────────
 
@@ -40,6 +43,7 @@ class RAGState(MessagesState):
     answer: str | None
     is_relevant: bool | None
     rewrite_count: int
+    papers_overview: str | None  # titles + opening excerpts, set by the router
 
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -56,25 +60,45 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages([
         "answered from general knowledge alone — such as current events, today's weather, "
         "live prices, recent news, or anything where the answer changes over time "
         "(e.g. 'Who is the current president?', 'What is the price of gold today?', "
-        "'What is the weather in Delhi?').\n"
+        "'What is the weather in Kathmandu?').\n"
         "  verify_claim — The user wants to check whether a specific claim or finding "
         "from a paper is still accurate or has been superseded.\n"
         "  direct_answer — A stable general knowledge question answerable from training data "
         "with no retrieval needed (e.g. 'What is softmax?', 'Who invented the transformer?', "
         "'Explain backpropagation.').\n\n"
+        "Papers currently uploaded in this session (title: opening excerpt):\n{papers}\n\n"
+        "If the question mentions a product, system, method, dataset, person or term that "
+        "appears in or relates to these papers' subject, refers to 'the agent', 'the system', "
+        "'the paper', 'the report', 'the project' or 'the authors', or would naturally be "
+        "answered from these papers, choose retrieve — even if you think you know the answer. "
+        "Use direct_answer only for generic textbook knowledge unrelated to the papers' "
+        "specific subject.\n\n"
         "When in doubt between retrieve and direct_answer, prefer retrieve.\n\n"
         "Return only the route field.",
     ),
     ("human", "{query}"),
 ])
 
-router_chain = ROUTER_PROMPT | llm.with_structured_output(RouterDecision)
+router_chain = ROUTER_PROMPT | structured("router", RouterDecision)
+
+
+def _papers_block(session_id: str | None) -> str:
+    """Title + opening excerpt of each uploaded paper, so the router knows what they cover."""
+    try:
+        overviews = paper_overviews(session_id) if session_id else []
+    except Exception as exc:  # routing must not fail because Qdrant is briefly unavailable
+        logger.warning("Could not load paper overviews for routing: %s", exc)
+        overviews = []
+    if not overviews:
+        return "(none uploaded)"
+    return "\n".join(f"- {title}: \"{excerpt}...\"" for title, excerpt in overviews)
 
 
 def router_node(state: RAGState) -> dict:
     query = state["messages"][-1].content
-    decision: RouterDecision = router_chain.invoke({"query": query})
-    return {"route": decision.route}
+    papers = _papers_block(state.get("session_id"))  # fetched once per question, reused by the agent
+    decision: RouterDecision = router_chain.invoke({"query": query, "papers": papers})
+    return {"route": decision.route, "papers_overview": papers}
 
 
 # ── Tool schemas ──────────────────────────────────────────────────────────────
@@ -87,6 +111,49 @@ class RetrieverInput(BaseModel):
 class WebSearchInput(BaseModel):
     optimized_query: str = Field(description="Query rewritten and optimized for web search")
     max_results: int = Field(default=3, ge=1, le=10, description="Number of web results to return")
+
+
+# ── Tool helpers ──────────────────────────────────────────────────────────────
+
+AGENT_PREVIEW_CHARS = 600  # how much of each new chunk the agent sees to judge coverage
+
+
+def _doc_key(doc: Document) -> tuple[str, str]:
+    source = doc.metadata.get("url") or doc.metadata.get("source") or doc.metadata.get("title") or ""
+    return (str(source), doc.page_content.strip())
+
+
+def _merge_unique(current: list | None, incoming: list[Document]) -> tuple[list[Document], list[Document]]:
+    """Append only chunks not already collected. Returns (merged, newly_added)."""
+    merged = list(current or [])
+    seen = {_doc_key(d) for d in merged}
+    added = []
+    for doc in incoming:
+        key = _doc_key(doc)
+        if key not in seen:
+            seen.add(key)
+            merged.append(doc)
+            added.append(doc)
+    return merged, added
+
+
+def _tool_report(source: str, found: list[Document], added: list[Document], merged: list[Document]) -> str:
+    """What the agent sees after a tool call: the new chunks' text, so it can judge coverage."""
+    if not added:
+        return (
+            f"Searched {source}: all {len(found)} result(s) were already collected — nothing new. "
+            f"You have {len(merged)} chunk(s) in total. Do not repeat this query: either search for a "
+            "missing aspect with a clearly different query, or stop if the context is sufficient."
+        )
+    lines = [
+        f"Searched {source}: {len(added)} new chunk(s) added "
+        f"({len(found) - len(added)} duplicate(s) skipped). Total collected: {len(merged)}.",
+    ]
+    for i, doc in enumerate(added, 1):
+        title = doc.metadata.get("title") or doc.metadata.get("url") or "untitled"
+        text = " ".join(doc.page_content.split())[:AGENT_PREVIEW_CHARS]
+        lines.append(f"\n[{i}] ({title}) {text}")
+    return "\n".join(lines)
 
 
 # ── Tools ─────────────────────────────────────────────────────────────────────
@@ -103,10 +170,10 @@ def retrieve_from_vectorstore(
     docs = vs_search(query=query, session_id=session_id, k=k)
     if not docs:
         return [ToolMessage(content="No relevant documents found in the vector store.", tool_call_id=tool_call_id)]
-    summary = f"Retrieved {len(docs)} chunk(s) from the vector store."
+    merged, new_docs = _merge_unique(current_docs, docs)
     return [
-        ToolMessage(content=summary, tool_call_id=tool_call_id),
-        Command(update={"retrieved_docs": (current_docs or []) + docs}),
+        ToolMessage(content=_tool_report("vector store", docs, new_docs, merged), tool_call_id=tool_call_id),
+        Command(update={"retrieved_docs": merged}),
     ]
 
 
@@ -129,17 +196,18 @@ def web_search(
         )
         for r in results["results"]
     ]
-    summary = f"Found {len(web_docs)} web result(s) for: {optimized_query}"
+    merged, new_docs = _merge_unique(current_docs, web_docs)
     return [
-        ToolMessage(content=summary, tool_call_id=tool_call_id),
-        Command(update={"retrieved_docs": (current_docs or []) + web_docs}),
+        ToolMessage(content=_tool_report(f"web search for '{optimized_query}'", web_docs, new_docs, merged),
+                    tool_call_id=tool_call_id),
+        Command(update={"retrieved_docs": merged}),
     ]
 
 
 # ── Retrieval agent singletons ────────────────────────────────────────────────
 
 RETRIEVAL_TOOLS = [retrieve_from_vectorstore, web_search]
-retrieval_llm = llm.bind_tools(RETRIEVAL_TOOLS, parallel_tool_calls=False)
+retrieval_llm = with_tools("agent", RETRIEVAL_TOOLS)
 base_tool_node = ToolNode(RETRIEVAL_TOOLS)
 
 RETRIEVE_SYSTEM = (
@@ -157,7 +225,15 @@ RETRIEVE_SYSTEM = (
     "- Questions about the uploaded papers → use retrieve_from_vectorstore\n"
     "- Questions about current events, recent developments, or supplementary information → use web_search\n"
     "- Call only one tool per turn.\n\n"
-    "Do NOT produce a final answer. Only call tools to collect context."
+    "How much to gather:\n"
+    "- Always make at least one tool call before stopping.\n"
+    "- After each tool result, read the returned chunks and check whether together they cover "
+    "EVERY part of the question.\n"
+    "- If some part is not covered yet, call a tool again with a clearly different query that "
+    "targets the missing part. Never repeat a query you already used.\n"
+    "- When the collected chunks cover every part of the question (or further searches return "
+    "nothing new), stop: reply with the single word DONE and no tool call.\n\n"
+    "Do NOT produce a final answer. Only call tools to collect context, then reply DONE."
 )
 
 
@@ -172,7 +248,8 @@ RELEVANCY_CHECK_SYSTEM = (
     "no useful information.\n\nBe lenient: if there is any substantive overlap, return true."
 )
 
-relevancy_llm = llm.with_structured_output(RelevancyDecision)
+relevancy_llm = structured("relevancy", RelevancyDecision)
+rewrite_llm = chat("rewrite")
 
 QUERY_REWRITE_SYSTEM = (
     "You are a query rewriting assistant for a research paper retrieval system. "
@@ -187,13 +264,21 @@ QUERY_REWRITE_SYSTEM = (
 
 def agent_node(state: RAGState) -> dict:
     current_attempts = state.get("retrieval_attempts", 0)
-    # Once at the cap, use plain LLM so the agent cannot emit more tool calls.
-    # This prevents orphaned tool_call IDs from entering the persisted message history.
+    # Once at the cap, stop without calling the LLM so the agent cannot emit more
+    # tool calls. This prevents orphaned tool_call IDs from entering the persisted
+    # message history. (Calling a tool-less LLM here is not reliable: some models,
+    # e.g. gpt-oss on Groq, still try to call a tool and the provider rejects it.
+    # generate_answer works from retrieved_docs, so this message is only a stop marker.)
     # retrieval llm --> tool call --> tool result
-    # llm --> no tools are bounded --> tool call
-    lm = llm if current_attempts >= MAX_RETRIEVAL_ATTEMPTS else retrieval_llm
-    messages = [{"role": "system", "content": RETRIEVE_SYSTEM}] + state["messages"]
-    response = lm.invoke(messages)
+    if current_attempts >= MAX_RETRIEVAL_ATTEMPTS:
+        return {"messages": [AIMessage(content="Retrieval limit reached; answering from the context gathered so far.")]}
+    system = RETRIEVE_SYSTEM + (
+        "\n\nPapers uploaded in this session (title: opening excerpt):\n"
+        f"{state.get('papers_overview') or '(unknown)'}\n"
+        "Questions about these papers' subject belong to retrieve_from_vectorstore, not web_search."
+    )
+    messages = [{"role": "system", "content": system}] + state["messages"]
+    response = retrieval_llm.invoke(messages)
     updates: dict = {"messages": [response]}
     if getattr(response, "tool_calls", None):
         updates["retrieval_attempts"] = current_attempts + 1
@@ -220,7 +305,7 @@ def relevancy_check_node(state: RAGState) -> dict:
 def query_rewrite_node(state: RAGState) -> dict:
     original_query = state["query"]
     rewrite_count = state.get("rewrite_count", 0)
-    response = llm.invoke([
+    response = rewrite_llm.invoke([
         {"role": "system", "content": QUERY_REWRITE_SYSTEM},
         {"role": "user", "content": f"Original query: {original_query}\n\nWrite an improved search query."},
     ])
@@ -248,7 +333,7 @@ CLAIM_ANALYSIS_PROMPT = (
     "- verdict_summary should be 1-2 sentences suitable for display to the user."
 )
 
-verification_llm = llm.with_structured_output(ClaimVerificationResult)
+verification_llm = structured("verifier", ClaimVerificationResult)
 
 
 def verify_claim_node(state: RAGState) -> dict:
@@ -321,7 +406,7 @@ def generate_answer_node(state: RAGState) -> dict:
             else:
                 context = "\n\n---\n\n".join(doc.page_content for doc in docs)
                 prompt = f"Answer the question using this context:\n\n{context}\n\nQuestion: {query}"
-                answer = llm.invoke([{"role": "user", "content": prompt}]).content
+                answer = generator_llm.invoke([{"role": "user", "content": prompt}]).content
 
     elif route == "verify_claim":
         verdict = state.get("claim_verdict", "")
@@ -351,7 +436,7 @@ def generate_answer_node(state: RAGState) -> dict:
 
     else:  # direct_answer
         prompt = f"Answer from your knowledge.\n\nQuestion: {query}"
-        answer = llm.invoke([{"role": "user", "content": prompt}]).content
+        answer = generator_llm.invoke([{"role": "user", "content": prompt}]).content
 
     return {"answer": answer, "messages": [AIMessage(content=answer)]}
 

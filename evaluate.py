@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 
 from deepeval import evaluate
 from deepeval.evaluate import AsyncConfig
+from deepeval.models import DeepEvalBaseEmbeddingModel, GPTModel
 from deepeval.metrics import (
     AnswerRelevancyMetric,
     ContextualPrecisionMetric,
@@ -22,6 +23,13 @@ from deepeval.synthesizer import Synthesizer
 from deepeval.synthesizer.config import ContextConstructionConfig
 from deepeval.test_case import LLMTestCase
 
+from backend.llm_config import (
+    EMBEDDING_MODEL,
+    FREELLM_API_KEY,
+    FREELLM_BASE_URL,
+    get_embeddings,
+    tier_config,
+)
 from backend.paper_loader import load_document
 from backend.rag_graph import build_graph
 from backend.vector_store import add_paper
@@ -34,15 +42,58 @@ MAX_CONTEXTS        = 5
 GOLDENS_PER_CONTEXT = 2
 METRIC_THRESHOLD    = 0.7
 
+# Judge = the "judge" tier in backend/llm_config.py: a different model family
+# from the generator, so the RAG's answers are not graded by the model that
+# wrote them. Zero cost so DeepEval doesn't require OpenAI pricing.
+_judge = tier_config("judge")
+if _judge.provider != "openai_compat":
+    raise ValueError("JUDGE_PROVIDER must be 'openai_compat' (DeepEval talks to an OpenAI-compatible API).")
+JUDGE_MODEL = GPTModel(
+    model=_judge.model,
+    base_url=_judge.base_url or FREELLM_BASE_URL,
+    api_key=_judge.api_key or FREELLM_API_KEY,
+    temperature=_judge.temperature,
+    cost_per_input_token=0,
+    cost_per_output_token=0,
+)
+
+
+class FreeLLMEmbedder(DeepEvalBaseEmbeddingModel):
+    """Lets DeepEval's synthesizer use the project's FreeLLM embedding model."""
+
+    def __init__(self):
+        self._emb = get_embeddings()
+        super().__init__(model=EMBEDDING_MODEL)
+
+    def load_model(self):
+        return self._emb
+
+    def embed_text(self, text: str) -> list[float]:
+        return self._emb.embed_query(text)
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        return self._emb.embed_documents(texts)
+
+    async def a_embed_text(self, text: str) -> list[float]:
+        return await self._emb.aembed_query(text)
+
+    async def a_embed_texts(self, texts: list[str]) -> list[list[float]]:
+        return await self._emb.aembed_documents(texts)
+
+    def get_model_name(self) -> str:
+        return EMBEDDING_MODEL
+
 
 def generate_goldens() -> list[dict]:
-    synthesizer = Synthesizer()
+    synthesizer = Synthesizer(model=JUDGE_MODEL)
     goldens = synthesizer.generate_goldens_from_docs(
         document_paths=[PDF_PATH],
         include_expected_output=True,
         max_goldens_per_context=GOLDENS_PER_CONTEXT,
         context_construction_config=ContextConstructionConfig(
             max_contexts_per_document=MAX_CONTEXTS,
+            embedder=FreeLLMEmbedder(),
+            critic_model=JUDGE_MODEL,
         ),
     )
     pairs = [
@@ -83,11 +134,11 @@ def main() -> None:
     graph = build_graph(db_path="eval_checkpoints.db")
 
     metrics = [
-        ContextualPrecisionMetric(threshold=METRIC_THRESHOLD, model="gpt-5.4-mini"),
-        ContextualRecallMetric(threshold=METRIC_THRESHOLD, model="gpt-5.4-mini"),
-        ContextualRelevancyMetric(threshold=METRIC_THRESHOLD, model="gpt-5.4-mini"),
-        AnswerRelevancyMetric(threshold=METRIC_THRESHOLD, model="gpt-5.4-mini"),
-        FaithfulnessMetric(threshold=METRIC_THRESHOLD, model="gpt-5.4-mini"),
+        ContextualPrecisionMetric(threshold=METRIC_THRESHOLD, model=JUDGE_MODEL),
+        ContextualRecallMetric(threshold=METRIC_THRESHOLD, model=JUDGE_MODEL),
+        ContextualRelevancyMetric(threshold=METRIC_THRESHOLD, model=JUDGE_MODEL),
+        AnswerRelevancyMetric(threshold=METRIC_THRESHOLD, model=JUDGE_MODEL),
+        FaithfulnessMetric(threshold=METRIC_THRESHOLD, model=JUDGE_MODEL),
     ]
 
     test_cases = []
