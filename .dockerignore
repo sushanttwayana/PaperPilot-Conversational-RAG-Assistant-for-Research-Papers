@@ -21,3 +21,4 @@ CLAUDE.md
 graph.png
 
 model_cache/
+logs/

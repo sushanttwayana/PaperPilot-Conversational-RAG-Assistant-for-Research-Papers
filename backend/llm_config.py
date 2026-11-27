@@ -38,6 +38,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
+from backend.logging_setup import LLM_CALL_LOGGER
+
 load_dotenv()
 logger = logging.getLogger(__name__)
 
@@ -139,6 +141,7 @@ def _openai_compat(model: str, cfg: TierConfig, max_retries: int) -> ChatOpenAI:
         api_key=cfg.api_key or FREELLM_API_KEY,
         timeout=_REQUEST_TIMEOUT,
         max_retries=max_retries,
+        callbacks=[LLM_CALL_LOGGER],  # on the model, not the chain: keeps LangGraph token streaming intact
     )
 
 
@@ -151,6 +154,7 @@ def _ollama(cfg: TierConfig) -> BaseChatModel:
         temperature=cfg.temperature,
         reasoning=False,  # qwen3 "thinking" adds seconds per call and can break JSON output
         client_kwargs={"timeout": _REQUEST_TIMEOUT},
+        callbacks=[LLM_CALL_LOGGER],
     )
 
 
@@ -196,9 +200,13 @@ def _models_for(tier: str) -> tuple[str, tuple[BaseChatModel, ...]]:
     return provider, tuple(models)
 
 
-def _chain(runnables: list[Runnable]) -> Runnable:
+def _chain(runnables: list[Runnable], role: str) -> Runnable:
     primary, *rest = runnables
-    return primary.with_fallbacks(rest) if rest else primary
+    chain = primary.with_fallbacks(rest) if rest else primary
+    # Tag with the role so the call logger (attached to each model) can print
+    # "role=… asked=… served=…". Do NOT pass callbacks here: with_config(callbacks=…)
+    # replaces LangGraph's streaming handler and the UI stops streaming tokens.
+    return chain.with_config(tags=[f"role:{role}"])
 
 
 # ── Public API (what the rest of the project uses) ────────────────────────────
@@ -206,13 +214,13 @@ def _chain(runnables: list[Runnable]) -> Runnable:
 def chat(role: str) -> Runnable:
     """Plain chat model for a role (with fallbacks). Supports .invoke and .stream."""
     _, models = _models_for(ROLE_TIER[role])
-    return _chain(list(models))
+    return _chain(list(models), role)
 
 
 def structured(role: str, schema) -> Runnable:
     """Chat model for a role that returns an instance of the given Pydantic schema."""
     _, models = _models_for(ROLE_TIER[role])
-    return _chain([m.with_structured_output(schema) for m in models])
+    return _chain([m.with_structured_output(schema) for m in models], role)
 
 
 def with_tools(role: str, tools: list) -> Runnable:
@@ -223,7 +231,7 @@ def with_tools(role: str, tools: list) -> Runnable:
         # ChatOllama rejects parallel_tool_calls; OpenAI-compatible APIs accept it.
         is_ollama = i == 0 and provider == "ollama"
         bound.append(m.bind_tools(tools) if is_ollama else m.bind_tools(tools, parallel_tool_calls=False))
-    return _chain(bound)
+    return _chain(bound, role)
 
 
 def describe() -> dict[str, str]:

@@ -244,3 +244,6 @@ embedding_cache/
 
 # reranker model download
 model_cache/
+
+# backend logs
+logs/

@@ -5,7 +5,12 @@ from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
-from langchain_core.messages import HumanMessage
+
+from backend.logging_setup import configure_logging
+
+configure_logging()  # before backend imports so their startup logs are captured
+
+from langchain_core.messages import AIMessageChunk, HumanMessage  # noqa: E402
 
 from backend.btw_handler import handle_btw
 from backend.llm_config import chat
@@ -19,6 +24,12 @@ st.set_page_config(page_title="Papeer", page_icon="📚", layout="centered")
 
 @st.cache_resource
 def get_graph():
+    import logging
+
+    from backend.llm_config import describe
+
+    for tier, desc in describe().items():
+        logging.getLogger("backend.startup").info("MODELS    %-9s %s", tier, desc)
     warm_up_reranker()  # load once at startup instead of on the first question
     return build_graph()
 
@@ -370,9 +381,12 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
             response_text = ""
 
             for chunk, metadata in graph.stream(input_state, config, stream_mode="messages"):
+                # Only token chunks: "messages" mode also emits the complete AIMessage that
+                # generate_answer adds to state, which would print the answer a second time.
+                # (If the model did not stream, the fallback below shows the final answer.)
                 if (
                     metadata.get("langgraph_node") == "generate_answer"
-                    and hasattr(chunk, "content")
+                    and isinstance(chunk, AIMessageChunk)
                     and chunk.content
                 ):
                     response_text += chunk.content
