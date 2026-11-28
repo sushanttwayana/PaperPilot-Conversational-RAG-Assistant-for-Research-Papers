@@ -98,6 +98,7 @@ def router_node(state: RAGState) -> dict:
     query = state["messages"][-1].content
     papers = _papers_block(state.get("session_id"))  # fetched once per question, reused by the agent
     decision: RouterDecision = router_chain.invoke({"query": query, "papers": papers})
+    logger.info("ROUTER    route=%s  query=%.120s", decision.route, query)
     return {"route": decision.route, "papers_overview": papers}
 
 
@@ -171,6 +172,8 @@ def retrieve_from_vectorstore(
     if not docs:
         return [ToolMessage(content="No relevant documents found in the vector store.", tool_call_id=tool_call_id)]
     merged, new_docs = _merge_unique(current_docs, docs)
+    logger.info("TOOL      vector_search q=%r k=%d → %d new, %d duplicate, %d total",
+                query, k, len(new_docs), len(docs) - len(new_docs), len(merged))
     return [
         ToolMessage(content=_tool_report("vector store", docs, new_docs, merged), tool_call_id=tool_call_id),
         Command(update={"retrieved_docs": merged}),
@@ -197,6 +200,8 @@ def web_search(
         for r in results["results"]
     ]
     merged, new_docs = _merge_unique(current_docs, web_docs)
+    logger.info("TOOL      web_search q=%r → %d new, %d total  sources=%s",
+                optimized_query, len(new_docs), len(merged), [d.metadata.get("url") for d in new_docs])
     return [
         ToolMessage(content=_tool_report(f"web search for '{optimized_query}'", web_docs, new_docs, merged),
                     tool_call_id=tool_call_id),
@@ -271,6 +276,7 @@ def agent_node(state: RAGState) -> dict:
     # generate_answer works from retrieved_docs, so this message is only a stop marker.)
     # retrieval llm --> tool call --> tool result
     if current_attempts >= MAX_RETRIEVAL_ATTEMPTS:
+        logger.info("AGENT     retrieval cap (%d) reached → generate_answer", MAX_RETRIEVAL_ATTEMPTS)
         return {"messages": [AIMessage(content="Retrieval limit reached; answering from the context gathered so far.")]}
     system = RETRIEVE_SYSTEM + (
         "\n\nPapers uploaded in this session (title: opening excerpt):\n"
@@ -279,6 +285,9 @@ def agent_node(state: RAGState) -> dict:
     )
     messages = [{"role": "system", "content": system}] + state["messages"]
     response = retrieval_llm.invoke(messages)
+    if not getattr(response, "tool_calls", None):
+        logger.info("AGENT     stopped searching after %d call(s) (%d chunks collected)",
+                    current_attempts, len(state.get("retrieved_docs") or []))
     updates: dict = {"messages": [response]}
     if getattr(response, "tool_calls", None):
         updates["retrieval_attempts"] = current_attempts + 1
@@ -299,6 +308,7 @@ def relevancy_check_node(state: RAGState) -> dict:
         {"role": "system", "content": RELEVANCY_CHECK_SYSTEM},
         {"role": "user", "content": prompt},
     ])
+    logger.info("RELEVANCY is_relevant=%s  reason=%.150s", decision.is_relevant, decision.reason)
     return {"is_relevant": decision.is_relevant}
 
 
@@ -310,6 +320,7 @@ def query_rewrite_node(state: RAGState) -> dict:
         {"role": "user", "content": f"Original query: {original_query}\n\nWrite an improved search query."},
     ])
     rewritten = response.content.strip()
+    logger.info("REWRITE   %r → %r", original_query, rewritten)
     return {
         "messages": [HumanMessage(content=rewritten)],
         "query": rewritten,
@@ -438,6 +449,7 @@ def generate_answer_node(state: RAGState) -> dict:
         prompt = f"Answer from your knowledge.\n\nQuestion: {query}"
         answer = generator_llm.invoke([{"role": "user", "content": prompt}]).content
 
+    logger.info("ANSWER    route=%s  docs=%d  %d chars", route, len(state.get("retrieved_docs") or []), len(answer))
     return {"answer": answer, "messages": [AIMessage(content=answer)]}
 
 
