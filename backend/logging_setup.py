@@ -83,10 +83,12 @@ class LLMCallLogger(BaseCallbackHandler):
 
     def on_llm_end(self, response: Any, *, run_id: UUID, **kwargs: Any) -> None:
         start, role, asked = self._runs.pop(run_id, (time.perf_counter(), "?", "?"))
-        served, usage, tool_calls = asked, "", ""
+        served, usage, tool_calls, truncated = asked, "", "", False
         try:
             msg = response.generations[0][0].message
             meta = msg.response_metadata or {}
+            reason = meta.get("finish_reason") or meta.get("done_reason") or ""  # OpenAI-style / Ollama
+            truncated = str(reason).lower() in {"length", "max_tokens"}
             served = meta.get("model_name") or meta.get("model") or asked
             um = getattr(msg, "usage_metadata", None) or {}
             if um:
@@ -97,6 +99,9 @@ class LLMCallLogger(BaseCallbackHandler):
             pass
         self._log.info("LLM ✓ role=%-9s asked=%-18s served=%-30s %.1fs%s%s",
                        role, asked, served, time.perf_counter() - start, usage, tool_calls)
+        if truncated:
+            self._log.warning("LLM ✂ role=%-9s served=%s stopped at its output token limit — answer is cut off",
+                              role, served)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         start, role, asked = self._runs.pop(run_id, (time.perf_counter(), "?", "?"))

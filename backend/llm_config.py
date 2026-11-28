@@ -29,6 +29,7 @@ Provider defaults:
 
 import logging
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -232,6 +233,53 @@ def with_tools(role: str, tools: list) -> Runnable:
         is_ollama = i == 0 and provider == "ollama"
         bound.append(m.bind_tools(tools) if is_ollama else m.bind_tools(tools, parallel_tool_calls=False))
     return _chain(bound, role)
+
+
+# ── Streaming and truncation ──────────────────────────────────────────────────
+
+# Shown to the user when a model stopped because it hit its output length limit.
+TRUNCATION_NOTE = "\n\n_(This answer was cut off because the model reached its output length limit.)_"
+
+# Yielded by stream_text() when a model failed after it had already streamed
+# some text and the next model starts the answer over. The caller must clear
+# whatever it has displayed so far.
+STREAM_RESTART = object()
+
+
+def was_truncated(message) -> bool:
+    """True if the model stopped because of its output token limit, not because it finished."""
+    meta = getattr(message, "response_metadata", None) or {}
+    reason = meta.get("finish_reason") or meta.get("done_reason") or ""  # OpenAI-style / Ollama
+    return str(reason).lower() in {"length", "max_tokens"}
+
+
+def stream_text(role: str, prompt_input) -> Iterator[str | object]:
+    """Stream a role's answer as text, falling back to the next model even mid-answer.
+
+    LangChain's with_fallbacks only switches models if the error comes before the
+    first chunk; after that the error is raised. Here, a failure part-way through
+    yields STREAM_RESTART and the next model answers from the beginning.
+    If the answer was cut off by the output limit, TRUNCATION_NOTE is yielded last.
+    """
+    _, models = _models_for(ROLE_TIER[role])
+    for i, model in enumerate(models):
+        is_last = i == len(models) - 1
+        started = truncated = False
+        try:
+            for chunk in model.with_config(tags=[f"role:{role}"]).stream(prompt_input):
+                truncated = truncated or was_truncated(chunk)
+                if chunk.content:
+                    started = True
+                    yield chunk.content
+            if truncated:
+                yield TRUNCATION_NOTE
+            return
+        except Exception:
+            if is_last:
+                raise
+            if started:
+                logger.warning("role=%s failed mid-answer — restarting the answer with the next model", role)
+                yield STREAM_RESTART
 
 
 def describe() -> dict[str, str]:

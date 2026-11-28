@@ -18,7 +18,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from tavily import TavilyClient
 
-from backend.llm_config import chat, structured, with_tools
+from backend.llm_config import TRUNCATION_NOTE, chat, structured, was_truncated, with_tools
 from backend.models import ClaimVerificationResult, RelevancyDecision, RouterDecision
 from backend.vector_store import paper_overviews
 from backend.vector_store import search as vs_search
@@ -399,6 +399,11 @@ def verify_claim_node(state: RAGState) -> dict:
     }
 
 
+def _generate(prompt: str) -> str:
+    msg = generator_llm.invoke([{"role": "user", "content": prompt}])
+    return msg.content + (TRUNCATION_NOTE if was_truncated(msg) else "")
+
+
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = state["query"]
@@ -417,7 +422,7 @@ def generate_answer_node(state: RAGState) -> dict:
             else:
                 context = "\n\n---\n\n".join(doc.page_content for doc in docs)
                 prompt = f"Answer the question using this context:\n\n{context}\n\nQuestion: {query}"
-                answer = generator_llm.invoke([{"role": "user", "content": prompt}]).content
+                answer = _generate(prompt)
 
     elif route == "verify_claim":
         verdict = state.get("claim_verdict", "")
@@ -447,7 +452,7 @@ def generate_answer_node(state: RAGState) -> dict:
 
     else:  # direct_answer
         prompt = f"Answer from your knowledge.\n\nQuestion: {query}"
-        answer = generator_llm.invoke([{"role": "user", "content": prompt}]).content
+        answer = _generate(prompt)
 
     logger.info("ANSWER    route=%s  docs=%d  %d chars", route, len(state.get("retrieved_docs") or []), len(answer))
     return {"answer": answer, "messages": [AIMessage(content=answer)]}

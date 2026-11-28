@@ -38,9 +38,9 @@ load_dotenv()
 
 PDF_PATH            = "documents/Openclaw_Research_Report.pdf"
 GOLDENS_FILE        = Path("goldens.json")
-MAX_CONTEXTS        = 5
-GOLDENS_PER_CONTEXT = 2
-METRIC_THRESHOLD    = 0.7
+MAX_CONTEXTS        = 5 ### after filteration the number of groups per document
+GOLDENS_PER_CONTEXT = 2 ## for each context, the number of golden examples to generate
+METRIC_THRESHOLD    = 0.7  ### the threshold value for evaluating metrics
 
 # Judge = the "judge" tier in backend/llm_config.py: a different model family
 # from the generator, so the RAG's answers are not graded by the model that
