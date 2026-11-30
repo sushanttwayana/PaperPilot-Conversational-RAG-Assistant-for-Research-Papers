@@ -1,0 +1,25 @@
+{
+  "description": "Hand-labelled router test. Labels follow ROUTER_PROMPT in backend/rag_graph.py. Asked with the Moltbot report uploaded in the session, like a real user.",
+  "cases": [
+    {"id": "r01", "query": "Why did the project change its name from Clawdbot?", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r02", "query": "What security risks does the report highlight about how credentials are stored?", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r03", "query": "Which messaging channels does the agent support?", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r04", "query": "What hardware do I need to run it locally?", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r05", "query": "Who created Moltbot?", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r06", "query": "What did long-term users say about the tool?", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r07", "query": "Summarize the key takeaways of the report.", "expected_route": "retrieve", "kind": "paper"},
+    {"id": "r08", "query": "Who is the current prime minister of Nepal?", "expected_route": "retrieve", "kind": "live"},
+    {"id": "r09", "query": "What is the price of Bitcoin today?", "expected_route": "retrieve", "kind": "live"},
+    {"id": "r10", "query": "What's the weather in Kathmandu right now?", "expected_route": "retrieve", "kind": "live"},
+    {"id": "r11", "query": "How many GitHub stars does OpenClaw have today?", "expected_route": "retrieve", "kind": "live"},
+    {"id": "r12", "query": "What is softmax?", "expected_route": "direct_answer", "kind": "general"},
+    {"id": "r13", "query": "Explain how backpropagation works.", "expected_route": "direct_answer", "kind": "general"},
+    {"id": "r14", "query": "What is the difference between TCP and UDP?", "expected_route": "direct_answer", "kind": "general"},
+    {"id": "r15", "query": "What is the time complexity of binary search?", "expected_route": "direct_answer", "kind": "general"},
+    {"id": "r16", "query": "What is gradient descent?", "expected_route": "direct_answer", "kind": "general"},
+    {"id": "r17", "query": "Is it still true that BERT is state of the art on the GLUE benchmark?", "expected_route": "verify_claim", "kind": "claim"},
+    {"id": "r18", "query": "Has the finding that BERT is SOTA on GLUE been superseded?", "expected_route": "verify_claim", "kind": "claim"},
+    {"id": "r19", "query": "Is the claim that transformer attention needs quadratic memory still accurate, or has newer research changed that?", "expected_route": "verify_claim", "kind": "claim"},
+    {"id": "r20", "query": "The report says Moltbot is one of the fastest-growing open-source AI projects. Is that claim still accurate today?", "expected_route": "verify_claim", "kind": "claim"}
+  ]
+}

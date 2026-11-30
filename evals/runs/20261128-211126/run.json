@@ -1,0 +1,216 @@
+{
+  "run_id": "20261128-211126",
+  "session_id": "eval_20261128-211126",
+  "started_at": "2026-11-28T21:11:26",
+  "config": {
+    "git_commit": "794f497-dirty",
+    "models": {
+      "router": "openai_compat:gpt-oss-20b → fallbacks ['gpt-oss-120b', 'auto:fast']",
+      "fast": "ollama:qwen3:8b → fallbacks ['gpt-oss-20b', 'auto:fast']",
+      "generator": "openai_compat:gpt-oss-120b → fallbacks ['gemini-3.8-flash', 'auto:smart']",
+      "judge": "openai_compat:nemotron-3-ultra-550b → fallbacks ['nemotron-3-super-120b', 'qwen3.5-397b', 'llama-4-scout']"
+    },
+    "judge": {
+      "primary": "nemotron-3-ultra-550b",
+      "fallbacks": [
+        "nemotron-3-super-120b",
+        "qwen3.5-397b",
+        "llama-4-scout"
+      ],
+      "strict": false
+    },
+    "embedding_model": "gemini-embedding-001",
+    "reranker": {
+      "enabled": true,
+      "model": "jinaai/jina-reranker-v1-turbo-en",
+      "candidates": 20
+    },
+    "metric_threshold": 0.7,
+    "testset_hash": "8d62eb77d943",
+    "limit": null
+  },
+  "routing": {
+    "accuracy": 0.95,
+    "per_route": {
+      "retrieve": "11/11",
+      "direct_answer": "5/5",
+      "verify_claim": "3/4"
+    },
+    "cases": [
+      {
+        "id": "r01",
+        "query": "Why did the project change its name from Clawdbot?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r02",
+        "query": "What security risks does the report highlight about how credentials are stored?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r03",
+        "query": "Which messaging channels does the agent support?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r04",
+        "query": "What hardware do I need to run it locally?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r05",
+        "query": "Who created Moltbot?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r06",
+        "query": "What did long-term users say about the tool?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r07",
+        "query": "Summarize the key takeaways of the report.",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r08",
+        "query": "Who is the current prime minister of Nepal?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r09",
+        "query": "What is the price of Bitcoin today?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r10",
+        "query": "What's the weather in Kathmandu right now?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r11",
+        "query": "How many GitHub stars does OpenClaw have today?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r12",
+        "query": "What is softmax?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r13",
+        "query": "Explain how backpropagation works.",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r14",
+        "query": "What is the difference between TCP and UDP?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r15",
+        "query": "What is the time complexity of binary search?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r16",
+        "query": "What is gradient descent?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r17",
+        "query": "Is it still true that BERT is state of the art on the GLUE benchmark?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "retrieve",
+        "correct": false
+      },
+      {
+        "id": "r18",
+        "query": "Has the finding that BERT is SOTA on GLUE been superseded?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      },
+      {
+        "id": "r19",
+        "query": "Is the claim that transformer attention needs quadratic memory still accurate, or has newer research changed that?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      },
+      {
+        "id": "r20",
+        "query": "The report says Moltbot is one of the fastest-growing open-source AI projects. Is that claim still accurate today?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      }
+    ]
+  },
+  "cases": {},
+  "finished_at": "2026-11-28T21:13:10",
+  "summary": {
+    "metrics": {},
+    "routing_accuracy": 0.95,
+    "routes_taken_by_rag_questions": {},
+    "latency_s": {
+      "p50": null,
+      "p95": null,
+      "max": null
+    },
+    "judge_usage": {},
+    "pipeline_errors": []
+  }
+}

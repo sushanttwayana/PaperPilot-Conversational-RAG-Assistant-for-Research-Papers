@@ -7,17 +7,16 @@ from dotenv import load_dotenv
 from langchain_core.prompts import ChatPromptTemplate
 from tavily import TavilyClient
 
-from backend.llm_config import chat, structured
+from backend.llm_config import stream_text, structured
 from backend.models import BtwRouteDecision
 
 load_dotenv()
 logger = logging.getLogger(__name__)
 
 decision_llm = structured("utility", BtwRouteDecision)  # needs web search?
-answer_llm = chat("generator")  # user-facing answer
 
 
-def handle_btw(query: str) -> Generator[str, None, None]:
+def handle_btw(query: str) -> Generator[str | object, None, None]:
     """Off-topic side channel — never touches the vector store or checkpointer."""
     # The model must know today's date, otherwise it cannot tell that e.g. "2026"
     # or "current prime minister" is beyond its training data.
@@ -58,6 +57,5 @@ def handle_btw(query: str) -> Generator[str, None, None]:
             ("human", "{query}"),
         ])
 
-    for chunk in (answer_prompt | answer_llm).stream({"query": query}):
-        if chunk.content:
-            yield chunk.content
+    # Text chunks, plus STREAM_RESTART if a model failed mid-answer (app.py clears the text).
+    yield from stream_text("generator", answer_prompt.invoke({"query": query}))

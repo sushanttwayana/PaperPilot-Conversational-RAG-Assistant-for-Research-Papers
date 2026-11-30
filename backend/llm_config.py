@@ -29,6 +29,7 @@ Provider defaults:
 
 import logging
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -97,13 +98,19 @@ _DEFAULTS = {
         temperature=0.2,
         fallbacks=("gemini-3.8-flash", "auto:smart"),
     ),
-    # Different model family from the generator tier, so the judge is not
-    # grading its own outputs. No fallbacks: a silently swapped judge would make
-    # eval runs incomparable, so it is better to fail loudly.
+    # Judge for evaluate.py (test grading and test-question generation).
+    # None of these is a gpt-oss or Gemini model, so the judge never grades answers
+    # written by its own model family. nemotron-3-super-120b is primary because it can
+    # carry a full run: in testing, nemotron-3-ultra-550b (the larger sibling) went into
+    # 4-10 minute cooldowns after ~140 calls, so it is the first fallback instead.
+    # The fallbacks are visible, not silent: evaluate.py records which model judged
+    # every metric, and `--strict-judge` refuses to use anything but the primary.
+    # llama-4-scout is served by Cloudflare: a separate free quota when the others cool down.
     "judge": TierConfig(
         provider="openai_compat",
-        model="qwen3.5-397b",
+        model="nemotron-3-super-120b",
         temperature=0.0,
+        fallbacks=("nemotron-3-ultra-550b", "llama-4-scout", "qwen3.5-397b"),
     ),
 }
 
@@ -232,6 +239,60 @@ def with_tools(role: str, tools: list) -> Runnable:
         is_ollama = i == 0 and provider == "ollama"
         bound.append(m.bind_tools(tools) if is_ollama else m.bind_tools(tools, parallel_tool_calls=False))
     return _chain(bound, role)
+
+
+# ── Streaming and truncation ──────────────────────────────────────────────────
+
+# Shown to the user when a model stopped because it hit its output length limit.
+TRUNCATION_NOTE = "\n\n_(This answer was cut off because the model reached its output length limit.)_"
+
+# Yielded by stream_text() when a model failed after it had already streamed
+# some text and the next model starts the answer over. The caller must clear
+# whatever it has displayed so far.
+STREAM_RESTART = object()
+
+
+def was_truncated(message) -> bool:
+    """True if the model stopped because of its output token limit, not because it finished."""
+    meta = getattr(message, "response_metadata", None) or {}
+    reason = meta.get("finish_reason") or meta.get("done_reason") or ""  # OpenAI-style / Ollama
+    return str(reason).lower() in {"length", "max_tokens"}
+
+
+def stream_text(role: str, prompt_input) -> Iterator[str | object]:
+    """Stream a role's answer as text, falling back to the next model even mid-answer.
+
+    LangChain's with_fallbacks only switches models if the error comes before the
+    first chunk; after that the error is raised. Here, a failure part-way through
+    yields STREAM_RESTART and the next model answers from the beginning.
+    If the answer was cut off by the output limit, TRUNCATION_NOTE is yielded last.
+    """
+    _, models = _models_for(ROLE_TIER[role])
+    for i, model in enumerate(models):
+        is_last = i == len(models) - 1
+        started = truncated = False
+        try:
+            for chunk in model.with_config(tags=[f"role:{role}"]).stream(prompt_input):
+                truncated = truncated or was_truncated(chunk)
+                if chunk.content:
+                    started = True
+                    yield chunk.content
+            if truncated:
+                yield TRUNCATION_NOTE
+            return
+        except Exception:
+            if is_last:
+                raise
+            if started:
+                logger.warning("role=%s failed mid-answer — restarting the answer with the next model", role)
+                yield STREAM_RESTART
+
+
+def tier_models(tier: str) -> list[tuple[str, BaseChatModel]]:
+    """[(model name, model)] for a tier in fallback order, for callers that step through them
+    themselves (evaluate.py's judge) instead of using with_fallbacks."""
+    _, models = _models_for(tier)
+    return [(getattr(m, "model_name", None) or getattr(m, "model", "?"), m) for m in models]
 
 
 def describe() -> dict[str, str]:

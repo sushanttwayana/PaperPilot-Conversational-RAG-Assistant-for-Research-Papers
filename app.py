@@ -13,7 +13,7 @@ configure_logging()  # before backend imports so their startup logs are captured
 from langchain_core.messages import AIMessageChunk, HumanMessage  # noqa: E402
 
 from backend.btw_handler import handle_btw
-from backend.llm_config import chat
+from backend.llm_config import STREAM_RESTART, chat
 from backend.paper_loader import load_arxiv, load_document, load_webpage
 from backend.rag_graph import build_graph
 from backend.reranker import warm_up as warm_up_reranker
@@ -338,6 +338,9 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
                 placeholder = st.empty()
                 response_text = ""
                 for chunk in handle_btw(query):
+                    if chunk is STREAM_RESTART:  # model failed mid-answer; next model starts over
+                        response_text = ""
+                        continue
                     response_text += chunk
                     placeholder.markdown(response_text + "▌")
                 placeholder.markdown(response_text)
@@ -379,6 +382,7 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
         with st.chat_message("assistant"):
             placeholder = st.empty()
             response_text = ""
+            current_run = None
 
             for chunk, metadata in graph.stream(input_state, config, stream_mode="messages"):
                 # Only token chunks: "messages" mode also emits the complete AIMessage that
@@ -389,12 +393,18 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
                     and isinstance(chunk, AIMessageChunk)
                     and chunk.content
                 ):
+                    # generate_answer makes one generator call, so chunks from a new run
+                    # mean the model failed mid-answer and a fallback model started over.
+                    if chunk.id != current_run:
+                        current_run = chunk.id
+                        response_text = ""
                     response_text += chunk.content
                     placeholder.markdown(response_text + "▌")
 
-            if not response_text:
-                final_values = graph.get_state(config).values
-                response_text = final_values.get("answer") or "No response generated."
+            # The saved answer is authoritative: it is the fallback model's full answer
+            # and includes the note if the answer was cut off at the length limit.
+            final_answer = graph.get_state(config).values.get("answer")
+            response_text = final_answer or response_text or "No response generated."
 
             placeholder.markdown(response_text)
 
