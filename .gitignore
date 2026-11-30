@@ -247,3 +247,6 @@ model_cache/
 
 # backend logs
 logs/
+
+# evaluation runs: keep run.json/summary.md, ignore the per-run LangGraph checkpoints
+evals/runs/**/checkpoints.db*

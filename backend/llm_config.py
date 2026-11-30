@@ -98,13 +98,19 @@ _DEFAULTS = {
         temperature=0.2,
         fallbacks=("gemini-3.8-flash", "auto:smart"),
     ),
-    # Different model family from the generator tier, so the judge is not
-    # grading its own outputs. No fallbacks: a silently swapped judge would make
-    # eval runs incomparable, so it is better to fail loudly.
+    # Judge for evaluate.py (test grading and test-question generation).
+    # None of these is a gpt-oss or Gemini model, so the judge never grades answers
+    # written by its own model family. nemotron-3-super-120b is primary because it can
+    # carry a full run: in testing, nemotron-3-ultra-550b (the larger sibling) went into
+    # 4-10 minute cooldowns after ~140 calls, so it is the first fallback instead.
+    # The fallbacks are visible, not silent: evaluate.py records which model judged
+    # every metric, and `--strict-judge` refuses to use anything but the primary.
+    # llama-4-scout is served by Cloudflare: a separate free quota when the others cool down.
     "judge": TierConfig(
         provider="openai_compat",
-        model="qwen3.5-397b",
+        model="nemotron-3-super-120b",
         temperature=0.0,
+        fallbacks=("nemotron-3-ultra-550b", "llama-4-scout", "qwen3.5-397b"),
     ),
 }
 
@@ -280,6 +286,13 @@ def stream_text(role: str, prompt_input) -> Iterator[str | object]:
             if started:
                 logger.warning("role=%s failed mid-answer — restarting the answer with the next model", role)
                 yield STREAM_RESTART
+
+
+def tier_models(tier: str) -> list[tuple[str, BaseChatModel]]:
+    """[(model name, model)] for a tier in fallback order, for callers that step through them
+    themselves (evaluate.py's judge) instead of using with_fallbacks."""
+    _, models = _models_for(tier)
+    return [(getattr(m, "model_name", None) or getattr(m, "model", "?"), m) for m in models]
 
 
 def describe() -> dict[str, str]:
