@@ -599,10 +599,14 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
             lines.append(f"Pipeline errors: {s['pipeline_errors']}")
         lines += ["", "## Failing questions", ""]
         for cid, c in run["cases"].items():
-            failed = [n for n, r in (c.get("metrics") or {}).items() if not r["passed"]]
-            if failed:
-                lines.append(f"- **{cid}** ({c['type']}, route `{(c.get('rag') or {}).get('route')}`) "
-                             f"{c['input']}\n  - failed: {', '.join(failed)}")
+            ms = c.get("metrics") or {}
+            failed = [f"{n} {r['score']:.2f}" for n, r in ms.items() if not r["error"] and not r["passed"]]
+            ungraded = [n for n, r in ms.items() if r["error"]]  # judge unavailable — not a failure
+            if failed or ungraded:
+                lines.append(f"- **{cid}** ({c['type']}, route `{(c.get('rag') or {}).get('route')}`) {c['input']}"
+                             + (f"\n  - failed: {', '.join(failed)}" if failed else "")
+                             + (f"\n  - not graded (judge error, rerun with --resume): {', '.join(ungraded)}"
+                                if ungraded else ""))
     text = "\n".join(lines) + "\n"
     (run_dir / "summary.md").write_text(text, encoding="utf-8")
     return text

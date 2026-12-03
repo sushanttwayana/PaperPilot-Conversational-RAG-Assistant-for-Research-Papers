@@ -26,48 +26,54 @@ Pipeline errors: ['u03']
 ## Failing questions
 
 - **g01** (answerable, route `retrieve`) Can you compare the factors that drove Moltbot's rapid adoption with its critical security vulnerabilities as described in the report?
-  - failed: Faithfulness, Correctness
+  - failed: Correctness 0.50
+  - not graded (judge error, rerun with --resume): Faithfulness
 - **g02** (answerable, route `retrieve`) According to the report, how did Moltbot's local-first architecture contribute to it reaching 103k GitHub stars in just three months?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.03
 - **g03** (answerable, route `retrieve`) What is the irony involving Anthropic's trademark that drove Moltbot's molting metaphor and the rapid pivot to OpenClaw?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.18
 - **g04** (answerable, route `retrieve`) What was Moltbot's GitHub star count after three months of viral growth?
-  - failed: Contextual Recall, Contextual Relevancy
+  - failed: Contextual Recall 0.50, Contextual Relevancy 0.26
 - **g05** (answerable, route `retrieve`) How does Moltbot's local memory enable stateful multi-channel automation compared to cloud chatbots that reset sessions?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.58
 - **g06** (answerable, route `retrieve`) How does Moltbot's self-hosted automation execution compare to the cloud-based passive suggestions from ChatGPT or Claude, according to the report?
-  - failed: Contextual Recall
+  - failed: Contextual Recall 0.67
 - **g08** (answerable, route `retrieve`) How does Moltbot's Node.js platform retain history, preferences, project state across multi-channel cloud/local deployments?
-  - failed: Contextual Relevancy, Faithfulness
+  - failed: Contextual Relevancy 0.28
+  - not graded (judge error, rerun with --resume): Faithfulness
 - **g09** (answerable, route `retrieve`) How does the capability-first philosophy in Moltbot relate to the architectural risks mentioned in the report, like unlimited access, no sandboxing, and plaintext credentials?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.18
 - **g10** (answerable, route `retrieve`) What is the hybrid deployment logic that separates VPS reliability for workflows from local control for secrets?
-  - failed: Contextual Relevancy, Faithfulness
+  - failed: Contextual Relevancy 0.17, Faithfulness 0.64
 - **g13** (answerable, route `retrieve`) How does self-hosted architecture enable Moltbot's local action execution, data privacy, and multi-platform integration?
-  - failed: Contextual Relevancy, Faithfulness, Correctness
+  - failed: Contextual Relevancy 0.55
+  - not graded (judge error, rerun with --resume): Faithfulness, Correctness
 - **g15** (answerable, route `retrieve`) What factors contributed to Moltbot's rapid growth and adoption on GitHub as a self-hosted AI agent?
-  - failed: Contextual Precision, Contextual Recall, Contextual Relevancy
+  - failed: Contextual Relevancy 0.49
+  - not graded (judge error, rerun with --resume): Contextual Precision, Contextual Recall
 - **g17** (answerable, route `retrieve`) What are the minimum hardware requirements for running Moltbot on a Raspberry Pi with 4GB RAM?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.38
 - **g18** (answerable, route `retrieve`) What criticism does the report describe about Moltbot's 'vibe-coded' implementation quality?
-  - failed: Contextual Recall, Contextual Relevancy
+  - not graded (judge error, rerun with --resume): Contextual Recall, Contextual Relevancy
 - **g19** (answerable, route `retrieve`) How do the WSL2 and Node.js 22+ requirements determine Moltbot's minimum hardware specifications?
-  - failed: Contextual Relevancy, Faithfulness, Correctness
+  - failed: Contextual Relevancy 0.19
+  - not graded (judge error, rerun with --resume): Faithfulness, Correctness
 - **g20** (answerable, route `retrieve`) Imagine installing Moltbot on Windows without WSL2. What happens?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.07
 - **g21** (answerable, route `retrieve`) Which LLM backends can Moltbot use, and which one do users say works best as an assistant?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.07
 - **g22** (answerable, route `retrieve`) What happened when security researchers uploaded a malicious skill to the ClawdHub marketplace?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.11
 - **g23** (answerable, route `retrieve`) Why does the report consider Moltbot installations an attractive target for infostealer malware?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.67
 - **g24** (answerable, route `retrieve`) What does the report say about the security of Moltbot's shell command execution?
-  - failed: Contextual Relevancy
+  - failed: Contextual Relevancy 0.54
 - **g25** (answerable, route `retrieve`) What critical feedback did long-term users give about setting up and using Moltbot day to day?
-  - failed: Contextual Relevancy, Faithfulness, Correctness
+  - failed: Contextual Relevancy 0.40, Correctness 0.40
+  - not graded (judge error, rerun with --resume): Faithfulness
 - **g26** (answerable, route `retrieve`) What steps does the report recommend for an organization that decides to deploy Moltbot?
-  - failed: Contextual Precision, Contextual Relevancy, Faithfulness
+  - failed: Contextual Precision 0.20, Contextual Relevancy 0.34, Faithfulness 0.00
 - **u01** (unanswerable, route `retrieve`) What score did Moltbot achieve on the SWE-bench coding benchmark according to the report?
-  - failed: Faithfulness, Abstention
+  - failed: Faithfulness 0.00, Abstention 0.00
 - **u04** (unanswerable, route `retrieve`) Which languages other than English does the report say Moltbot's interface supports?
-  - failed: Faithfulness
+  - failed: Faithfulness 0.00
