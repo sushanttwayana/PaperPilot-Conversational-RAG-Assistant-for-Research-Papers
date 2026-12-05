@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessageChunk, HumanMessage  # noqa: E402
 from backend.btw_handler import handle_btw
 from backend.llm_config import STREAM_RESTART, chat
 from backend.paper_loader import load_arxiv, load_document, load_webpage
-from backend.rag_graph import build_graph
+from backend.rag_graph import ANSWER_KIND, REWRITE_KIND, build_graph
 from backend.reranker import warm_up as warm_up_reranker
 from backend.vector_store import add_paper, list_papers
 
@@ -117,6 +117,34 @@ def create_session() -> str:
     return sid
 
 
+def _is_chat_message(msg) -> bool:
+    """True for messages the user actually exchanged; False for the graph's internal ones."""
+    kind = (getattr(msg, "response_metadata", None) or {}).get("kind")
+    type_name = type(msg).__name__
+    if type_name == "HumanMessage":
+        return kind != REWRITE_KIND
+    if type_name not in ("AIMessage", "AIMessageChunk"):
+        return False  # tool results
+    if kind:
+        return kind == ANSWER_KIND
+    # Sessions saved before answers were marked: drop the agent's internal messages.
+    content = msg.content if isinstance(msg.content, str) else ""
+    return bool(content.strip()) and not getattr(msg, "tool_calls", None) and content.strip() != "DONE" \
+        and not content.startswith("Retrieval limit reached")
+
+
+def render_sources(sources: list[dict]) -> None:
+    """The numbered sources behind an answer's [n] citations."""
+    if not sources:
+        return
+    with st.expander(f"📚 Sources ({len(sources)})", expanded=False):
+        for s in sources:
+            where = f"[{s['url']}]({s['url']})" if s.get("url") else (
+                f"p. {s['page']}" if s.get("page") else "")
+            st.markdown(f"**[{s['n']}] {s['title']}** {('— ' + where) if where else ''}")
+            st.caption(s.get("excerpt", "") + "…")
+
+
 def load_session_chats(session_id: str) -> list[dict]:
     config = {"configurable": {"thread_id": session_id}}
     try:
@@ -126,13 +154,15 @@ def load_session_chats(session_id: str) -> list[dict]:
         chats = []
         turn = 0
         for msg in state.values.get("messages", []):
-            type_name = type(msg).__name__
+            if not _is_chat_message(msg):  # agent tool calls, "DONE", rewritten queries, ...
+                continue
             content = msg.content if isinstance(msg.content, str) else str(msg.content)
-            if type_name == "HumanMessage":
+            if type(msg).__name__ == "HumanMessage":
                 chats.append({"role": "user", "content": content})
-            elif type_name in ("AIMessage", "AIMessageChunk"):
+            else:
                 turn += 1
-                chats.append({"role": "assistant", "content": content, "turn": turn, "graph_state": {}})
+                chats.append({"role": "assistant", "content": content, "turn": turn, "graph_state": {},
+                              "sources": (msg.response_metadata or {}).get("sources") or []})
         return chats
     except Exception:
         return []
@@ -317,6 +347,7 @@ for msg in st.session_state.chats.get(active_sid, []):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
         if msg["role"] == "assistant":
+            render_sources(msg.get("sources") or [])
             with st.expander(f"📊 Graph state · turn {msg['turn']}", expanded=False):
                 st.json(msg["graph_state"])
 
@@ -410,6 +441,8 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
 
             final_values = graph.get_state(config).values
             state_snapshot = _serialize_state(final_values)
+            sources = final_values.get("sources") or []
+            render_sources(sources)
 
             with st.expander(f"📊 Graph state · turn {current_turn}", expanded=False):
                 st.json(state_snapshot)
@@ -420,6 +453,7 @@ if prompt := st.chat_input("Ask about your papers, verify a claim, or search the
                 "content": response_text,
                 "graph_state": state_snapshot,
                 "turn": current_turn,
+                "sources": sources,
             }
         )
 

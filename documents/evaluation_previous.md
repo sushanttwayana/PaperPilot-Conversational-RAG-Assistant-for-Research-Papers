@@ -275,7 +275,8 @@ All thresholds are 0.7. Routing is plain accuracy.
 - **Length:** the median answer was **2,398 characters**, vs a median expected answer of **557**.
 - **Faithfulness:** across questions, answer length and Faithfulness are correlated at **−0.58**. The model pads with general knowledge.
 - **Response time:** answer length and response time are correlated at **+0.43**.
-- **Example:** g26 ("deployment steps the report recommends") produced a 6,744-character table with steps the report never mentions, such as an acceptable-use policy and data-classification rules. It scored Faithfulness **0.00** while Correctness was **0.80**: the real steps were present, buried among invented ones.
+- **Correction (found after the baseline):** an earlier version of this report said g26 ("deployment steps the report recommends") invented steps such as an acceptable-use policy and data-classification rules. **That was wrong.** Both are in the report (section 13.4), and both were in g26's retrieved context. g26's Faithfulness of **0.00** on a 6,744-character, largely supported answer is most likely a **judge failure on a very long answer**, not a hallucination. The hand-written expected answer for g26 had also left out section 13.4's operational and governance controls; it was fixed after the baseline, so g26's Correctness is not comparable between runs.
+- What still holds: long answers correlate with lower Faithfulness across questions, and very long answers are also harder for the judge to grade reliably. Shorter answers help on both counts.
 - **Completeness:** long answers are not more complete. g01 (6,592 characters) and g25 (4,517) still missed key points (Correctness 0.50 and 0.40).
 
 **Finding 3: the answer writer receives too much off-topic context.**
@@ -356,3 +357,70 @@ python evaluate.py --generate-goldens
 | `evals/runs/<run-id>/summary.md` | Readable summary of one run |
 | `logs/papeer.log` | Per-call backend log |
 | `goldens.json`, `eval_results.json` (project root) | **Obsolete** (May 2026, old models); safe to delete |
+
+---
+
+## 12. Changes after the baseline (round 2)
+
+### 12.1 What changed in the chatbot (`backend/rag_graph.py`)
+
+| # | Change | Why | Evidence from the baseline |
+|---|---|---|---|
+| 1 | **The relevancy check never gets skipped.** Old: when the agent hit its search limit, the graph went straight to the answer writer and skipped the check. New: every retrieval path goes through `select_context` → `relevancy_check`. | The search-limit path had no guard against answering from context that doesn't contain the answer | 13 of 25 questions hit the search limit and skipped the check, including u01, the invented SWE-bench score |
+| 2 | **The relevancy check asks whether the chunks *contain the answer*.** Old: "are these chunks related?", using the first 300 characters of 3 chunks. New: "do they contain the information needed?", using every selected chunk (up to 1,200 characters each). It returns false when a specific fact asked for (number, score, date, name, price) is missing. | "On topic" is not "answers the question" | The check rejected **0** of 25 questions, so the existing "not found" path never ran |
+| 3 | **New `select_context` step.** After retrieval, all collected chunks are reranked against the question and only the top `CONTEXT_TOP_K` (default 6) go to the answer writer | Remove off-topic noise | Contextual Relevancy 0.35; chunk count correlated −0.38 with relevancy; up to 16 chunks per question |
+| 4 | **Search limit reduced from 3 to 2**, and the agent is told most questions need one search | Fewer LLM calls and lower latency; a third search rarely added anything | 13/25 used all 3 searches |
+| 5 | **Grounded answer prompt.** Use only the numbered sources; no outside knowledge; say plainly when the answer isn't there; never guess numbers or names; answer the covered part of a partial question; 2–6 sentences by default; cite sources as [1] | Stop hallucination and padding | Median answer 2,398 characters vs 557 expected; length vs Faithfulness −0.58; u01 hallucination |
+| 6 | **Chunks are labeled for citations.** Each source is shown to the answer writer as `[n] title, p. N` (or title and URL for web results) | Verifiable answers; citing discourages padding | — |
+
+### 12.2 What changed in the evaluation
+
+| Change | Why |
+|---|---|
+| Faithfulness removed from "not in report" questions | A correct abstention can never be "supported" by the context, so it scored 0.00 (u04). Abstention is the metric for these questions. |
+| 5 new "not in report" questions (u06 revenue, u07 MMLU, u08 daily active users, u09 required GPU, u10 headquarters), each checked against the report | With 5 questions, one was 20–25% of the score; now 10 |
+| u08's expected answer mentions the report's "estimated tens of thousands of active deployments" | The report does contain this estimate; it is not a daily-user count |
+| g26's expected answer now includes section 13.4's operational and governance controls | The hand-written expected answer had left them out |
+| `summary.md` shows ungraded metrics as "not graded" instead of "failed" | Rate-limit errors were being reported as answer failures |
+
+**Comparability with the baseline:**
+- **The test set changed:** u06–u10 were added, and g26's and u08's expected answers were rewritten. The test-set hash is therefore different from the baseline's `468a654992d1`.
+- **Compare per question,** on the 20 answerable and 5 original "not in report" questions that are unchanged. Leave g26's Correctness out of the comparison.
+- **The judge is unchanged:** nemotron-3-super-120b stays primary, so score changes come from the chatbot, not the judge.
+- **Judge capacity improved:** FreeLLM now also routes nemotron-3-ultra-550b (the first fallback judge) through NVIDIA, not only Kilo. That gives more capacity when the primary is rate-limited.
+
+### 12.3 Pipeline check (6 questions, chatbot only, no judge)
+
+| ID | Baseline | After changes |
+|---|---|---|
+| u01 (SWE-bench, not in report) | Invented "34.2%" (70 s) | **Declines**: the relevancy check rejected the context twice (once after a rewrite), then the "not found" reply (32 s) |
+| u08 (daily active users, not in report) | — (new) | "The uploaded report does not provide a figure for Moltbot's daily active users." Correct, 79 characters (17 s) |
+| g26 (deployment steps) | 6,744 characters | 1,087 characters, cited, covering the report's operational, governance and technical controls (18 s) |
+| g25 (user feedback) | 4,517 characters, Correctness 0.40 | 930 characters, cited; covers setup burden, latency, model choice and documentation; still omits the email and calendar incidents (22 s) |
+| g21 (LLM backends) | 721 characters | 298 characters, complete and cited (23 s) |
+| g04 (GitHub stars) | 93 characters | 163 characters, cited (12 s) |
+
+**Still open:**
+- **The agent still uses both searches on most questions** (5 of 6). The new step trimming the context makes this harmless for answer quality, but it still costs latency.
+- **The "not found" reply is generic.** It could name what was missing.
+- **One answer used gpt-oss's built-in citation style** `【1†p.5】`. The prompt now requires `[n]`.
+
+The full judged comparison comes from the next evaluation run.
+
+### 12.4 Additions before the re-run
+
+| Change | Why it was needed |
+|---|---|
+| **Sources list under each answer** (app.py, "📚 Sources" expander): the sources the answer cites, with title, page or URL and an excerpt. Kept in the chat history, so it survives a reload. | Answers now cite `[1]`, `[2]`; without a list those numbers mean nothing to the user |
+| **Citations normalized to `[n]`** | gpt-oss ignored the prompt and kept citing in its own format (`【1†L1-L3】`), which also broke matching citations to sources |
+| **The user's own question drives reranking, the relevancy check and the answer**; the rewritten query is used only for searching | After a rewrite, all three used the rewritten search query, so the answer could drift from what was asked |
+| **Specific "not found" reply** that quotes the question and says the system won't guess | The generic reply didn't say what wasn't found |
+| **Clean chat history on reload**: only the user's messages and final answers are shown. Final answers and rewritten queries are marked in `response_metadata` (stored, never sent to the model) | Reloaded chats showed internal messages ("DONE", "Retrieval limit reached…", rewritten queries) as chat turns; the lower search limit made this more frequent |
+
+**Deferred: making the agent stop after one search.** In the checks, the second search cost about 3–5 s while the relevancy check (local qwen3:8b, now reading 6 full chunks) cost about 5–9 s. Cutting to one search could hurt multi-part questions. The re-run's timing should show whether either is worth changing.
+
+**Verified with a two-turn conversation on one chat thread:**
+- **Multi-turn history works:** the history with the new markers was accepted by the model providers.
+- **Turn 1 (answerable)** gave a cited answer.
+- **Turn 2 (u01, not in report)** was rejected twice by the relevancy check, followed by the specific "not found" reply.
+- **The reloaded history kept 4 of 18 raw messages:** the 2 questions and 2 answers.

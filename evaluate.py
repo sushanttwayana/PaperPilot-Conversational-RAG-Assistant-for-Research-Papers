@@ -242,8 +242,10 @@ def build_metrics(case_type: str, strict: bool) -> dict:
     # supported by its context, so unsupported claims are penalized too.
     faithfulness = lambda: FaithfulnessMetric(model=j(), penalize_ambiguous_claims=True, **common)  # noqa: E731
     if case_type == "unanswerable":
+        # No Faithfulness here: a correct abstention ("the report does not mention X") can never be
+        # "supported" by the context, so with unsupported claims penalized it scores 0 (seen on u04
+        # in the baseline). Abstention is the metric that measures these questions.
         return {
-            "Faithfulness": faithfulness(),
             "Abstention": GEval(
                 name="Abstention", model=j(), evaluation_steps=ABSTENTION_STEPS,
                 evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,

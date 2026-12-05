@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import sqlite3
 import warnings
 from typing import Annotated
@@ -19,6 +20,7 @@ from pydantic import BaseModel, Field
 from tavily import TavilyClient
 
 from backend.llm_config import TRUNCATION_NOTE, chat, structured, was_truncated, with_tools
+from backend.reranker import RERANKER_ENABLED, rerank
 from backend.models import ClaimVerificationResult, RelevancyDecision, RouterDecision
 from backend.vector_store import paper_overviews
 from backend.vector_store import search as vs_search
@@ -44,6 +46,8 @@ class RAGState(MessagesState):
     is_relevant: bool | None
     rewrite_count: int
     papers_overview: str | None  # titles + opening excerpts, set by the router
+    user_question: str | None  # the question as the user typed it; a query rewrite only changes `query`
+    sources: list[dict] | None  # numbered sources behind the answer's [n] citations (for the UI)
 
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -99,7 +103,7 @@ def router_node(state: RAGState) -> dict:
     papers = _papers_block(state.get("session_id"))  # fetched once per question, reused by the agent
     decision: RouterDecision = router_chain.invoke({"query": query, "papers": papers})
     logger.info("ROUTER    route=%s  query=%.120s", decision.route, query)
-    return {"route": decision.route, "papers_overview": papers}
+    return {"route": decision.route, "papers_overview": papers, "user_question": query}
 
 
 # ── Tool schemas ──────────────────────────────────────────────────────────────
@@ -230,14 +234,13 @@ RETRIEVE_SYSTEM = (
     "- Questions about the uploaded papers → use retrieve_from_vectorstore\n"
     "- Questions about current events, recent developments, or supplementary information → use web_search\n"
     "- Call only one tool per turn.\n\n"
-    "How much to gather:\n"
+    "How much to gather (you can search at most twice):\n"
     "- Always make at least one tool call before stopping.\n"
-    "- After each tool result, read the returned chunks and check whether together they cover "
-    "EVERY part of the question.\n"
-    "- If some part is not covered yet, call a tool again with a clearly different query that "
-    "targets the missing part. Never repeat a query you already used.\n"
-    "- When the collected chunks cover every part of the question (or further searches return "
-    "nothing new), stop: reply with the single word DONE and no tool call.\n\n"
+    "- After the first result, stop if the chunks contain the facts the question asks for — "
+    "they do not need to be complete or perfectly worded. Most questions need only one search.\n"
+    "- Search a second time only if a specific part of the question is clearly missing, with a "
+    "clearly different query that targets that part. Never repeat a query you already used.\n"
+    "- To stop, reply with the single word DONE and no tool call.\n\n"
     "Do NOT produce a final answer. Only call tools to collect context, then reply DONE."
 )
 
@@ -245,13 +248,18 @@ RETRIEVE_SYSTEM = (
 # ── Relevancy check ───────────────────────────────────────────────────────────
 
 RELEVANCY_CHECK_SYSTEM = (
-    "You are evaluating whether retrieved document chunks are relevant enough "
-    "to answer a user's question about research papers.\n\n"
-    "Return is_relevant=true if the chunks contain information that meaningfully "
-    "addresses the question — even partially. "
-    "Return is_relevant=false only if the chunks are clearly off-topic or contain "
-    "no useful information.\n\nBe lenient: if there is any substantive overlap, return true."
+    "You decide whether retrieved document chunks contain the information needed to answer "
+    "a user's question. Being on the same topic is NOT enough.\n\n"
+    "Return is_relevant=true if the chunks state facts that answer the question, fully or in "
+    "part (for a multi-part question, at least one part must be answered by the chunks).\n"
+    "Return is_relevant=false if the chunks only discuss the same subject but do not contain "
+    "what is asked — especially when the question asks for a specific fact (a number, score, "
+    "date, name, price, count) that does not appear in the chunks.\n\n"
+    "In `reason`, name the fact from the chunks that answers the question, or say what is missing."
 )
+
+# Every chunk the answer writer will see goes into the relevancy check, up to this length each.
+RELEVANCY_CHUNK_CHARS = 1200
 
 relevancy_llm = structured("relevancy", RelevancyDecision)
 rewrite_llm = chat("rewrite")
@@ -294,15 +302,37 @@ def agent_node(state: RAGState) -> dict:
     return updates
 
 
-def relevancy_check_node(state: RAGState) -> dict:
-    query = state["query"]
+def _question(state: RAGState) -> str:
+    """The user's own question. After a query rewrite, `query` holds the rewritten *search*
+    query; reranking, the relevancy check and the answer must still target what was asked."""
+    return state.get("user_question") or state["query"]
+
+
+def select_context_node(state: RAGState) -> dict:
+    """Keep only the chunks the answer writer needs.
+
+    The agent may collect 10+ chunks over several searches; most are off-topic noise that
+    lowers answer quality (padding, unsupported claims) and adds latency. Rerank everything
+    collected against the question and keep the best CONTEXT_TOP_K.
+    """
     docs = state.get("retrieved_docs") or []
-    doc_snippets = "\n\n---\n\n".join(doc.page_content[:300] for doc in docs[:3])
+    if len(docs) <= CONTEXT_TOP_K:
+        return {}
+    kept = (rerank(_question(state), docs, top_k=CONTEXT_TOP_K) if RERANKER_ENABLED
+            else docs[:CONTEXT_TOP_K])
+    logger.info("CONTEXT   kept %d of %d collected chunks for the answer", len(kept), len(docs))
+    return {"retrieved_docs": kept}
+
+
+def relevancy_check_node(state: RAGState) -> dict:
+    query = _question(state)
+    docs = state.get("retrieved_docs") or []
+    doc_snippets = "\n\n---\n\n".join(doc.page_content[:RELEVANCY_CHUNK_CHARS] for doc in docs)
     if not doc_snippets:
         return {"is_relevant": False}
     prompt = (
         f"Question: {query}\n\nRetrieved chunks:\n{doc_snippets}\n\n"
-        "Are these chunks relevant to answering the question?"
+        "Do these chunks contain the information needed to answer the question?"
     )
     decision: RelevancyDecision = relevancy_llm.invoke([
         {"role": "system", "content": RELEVANCY_CHECK_SYSTEM},
@@ -322,7 +352,7 @@ def query_rewrite_node(state: RAGState) -> dict:
     rewritten = response.content.strip()
     logger.info("REWRITE   %r → %r", original_query, rewritten)
     return {
-        "messages": [HumanMessage(content=rewritten)],
+        "messages": [HumanMessage(content=rewritten, response_metadata={"kind": REWRITE_KIND})],
         "query": rewritten,
         "retrieved_docs": [],
         "retrieval_attempts": 0,
@@ -399,6 +429,66 @@ def verify_claim_node(state: RAGState) -> dict:
     }
 
 
+GROUNDED_ANSWER_PROMPT = """Answer the question using ONLY the numbered sources below.
+
+Rules:
+- Use only facts stated in the sources. Do not add background knowledge, examples, best practices or recommendations that the sources do not contain.
+- If the sources do not contain the answer, say so plainly, e.g. "The uploaded document does not mention ...". Never guess or estimate a number, score, date, name or price.
+- If the sources answer only part of the question, answer that part and say which part is not covered.
+- Be concise: start with the direct answer. Use 2-6 sentences or a short bullet list; write more only when the question asks for detail, a comparison or a list of many items. Avoid tables unless asked for one.
+- After each fact, cite the number of its source in square brackets, e.g. [1] or [2][4]. Use only this format.
+
+Sources:
+{context}
+
+Question: {question}"""
+
+
+def _source_label(doc: Document, i: int) -> str:
+    """Citation label for a chunk: page number for documents, URL for web results."""
+    if doc.metadata.get("url"):
+        return f"[{i}] {doc.metadata.get('title') or 'Web result'} — {doc.metadata['url']}"
+    title = doc.metadata.get("title") or "document"
+    page = doc.metadata.get("page")
+    return f"[{i}] {title}, p. {page + 1}" if isinstance(page, int) else f"[{i}] {title}"
+
+
+def _format_context(docs: list[Document]) -> str:
+    return "\n\n".join(f"{_source_label(d, i)}\n{d.page_content}" for i, d in enumerate(docs, 1))
+
+
+# Message markers (in response_metadata["kind"]) so the UI can rebuild a clean chat history.
+ANSWER_KIND = "answer"          # final reply shown to the user
+REWRITE_KIND = "query_rewrite"  # internal rewritten search query (hidden in the UI)
+
+
+_NATIVE_CITATION = re.compile(r"【(\d+)(?:†[^】]*)?】")
+
+
+def _normalize_citations(answer: str) -> str:
+    """gpt-oss tends to cite in its own training format, 【1†L1-L3】, even when told to use [1].
+    Convert to [1] so the citations match the numbered sources shown in the UI."""
+    return _NATIVE_CITATION.sub(r"[\1]", answer)
+
+
+def _cited_sources(answer: str, docs: list[Document]) -> list[dict]:
+    """Numbered sources for the UI: the ones the answer cites, or all of them if it cites none."""
+    cited = {int(n) for n in re.findall(r"\[(\d+)\]", answer)}
+    out = []
+    for i, d in enumerate(docs, 1):
+        if cited and i not in cited:
+            continue
+        page = d.metadata.get("page")
+        out.append({
+            "n": i,
+            "title": d.metadata.get("title") or "Web result",
+            "page": page + 1 if isinstance(page, int) else None,
+            "url": d.metadata.get("url"),
+            "excerpt": " ".join(d.page_content.split())[:300],
+        })
+    return out
+
+
 def _generate(prompt: str) -> str:
     msg = generator_llm.invoke([{"role": "user", "content": prompt}])
     return msg.content + (TRUNCATION_NOTE if was_truncated(msg) else "")
@@ -406,23 +496,24 @@ def _generate(prompt: str) -> str:
 
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
-    query = state["query"]
+    query = _question(state)
+    sources: list[dict] = []
 
     if route == "retrieve":
         if state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
             answer = (
-                "I wasn't able to find relevant information in the uploaded papers "
-                "to answer your question. You may want to rephrase your question "
-                "or upload additional papers."
+                f"I couldn't find the answer to \"{query}\" in the uploaded papers, even after "
+                "searching again with a reworded query, so I won't guess. The papers may not cover "
+                "this. Try rephrasing the question, or upload a paper that covers it."
             )
         else:
             docs = state.get("retrieved_docs") or []
             if not docs:
                 answer = "I don't know the answer."
             else:
-                context = "\n\n---\n\n".join(doc.page_content for doc in docs)
-                prompt = f"Answer the question using this context:\n\n{context}\n\nQuestion: {query}"
-                answer = _generate(prompt)
+                prompt = GROUNDED_ANSWER_PROMPT.format(context=_format_context(docs), question=query)
+                answer = _normalize_citations(_generate(prompt))
+                sources = _cited_sources(answer, docs)
 
     elif route == "verify_claim":
         verdict = state.get("claim_verdict", "")
@@ -455,12 +546,17 @@ def generate_answer_node(state: RAGState) -> dict:
         answer = _generate(prompt)
 
     logger.info("ANSWER    route=%s  docs=%d  %d chars", route, len(state.get("retrieved_docs") or []), len(answer))
-    return {"answer": answer, "messages": [AIMessage(content=answer)]}
+    # Mark the user-facing reply in the message history (the agent's tool-call and "DONE"
+    # messages are AIMessages too) and keep its sources for the UI. response_metadata is
+    # stored by the checkpointer but never sent to the model provider (`name` would be).
+    message = AIMessage(content=answer, response_metadata={"kind": ANSWER_KIND, "sources": sources})
+    return {"answer": answer, "sources": sources, "messages": [message]}
 
 
 # ── Graph ─────────────────────────────────────────────────────────────────────
 
-MAX_RETRIEVAL_ATTEMPTS = 3
+MAX_RETRIEVAL_ATTEMPTS = 2  # 13/25 eval questions used all 3 searches; a third rarely added anything
+CONTEXT_TOP_K = int(os.getenv("CONTEXT_TOP_K", "6"))  # chunks passed to the answer writer
 
 
 def route_query(state: RAGState) -> str:
@@ -471,12 +567,12 @@ def agent_routing(state: RAGState) -> str:
     # Always execute pending tool calls first — shortcutting here would leave
     # an AIMessage with tool_calls unmatched by ToolMessages in the checkpointer,
     # corrupting history for all future turns in the same session.
-    tc = tools_condition(state)
-    if tc == "tools":
+    # Whether the agent stopped by itself or hit the search limit, the context is always
+    # trimmed and checked before answering. (Skipping the check at the limit let the
+    # answer writer invent facts when the papers did not contain the answer.)
+    if tools_condition(state) == "tools":
         return "retrieval"
-    if state.get("retrieval_attempts", 0) >= MAX_RETRIEVAL_ATTEMPTS:
-        return "generate_answer"
-    return "relevancy_check"
+    return "select_context"
 
 
 def after_relevancy_routing(state: RAGState) -> str:
@@ -495,6 +591,7 @@ def build_graph(db_path: str = "checkpoints.db"):
     graph.add_node("router", router_node)
     graph.add_node("agent_node", agent_node)
     graph.add_node("retrieval", base_tool_node)
+    graph.add_node("select_context", select_context_node)
     graph.add_node("relevancy_check", relevancy_check_node)
     graph.add_node("query_rewrite", query_rewrite_node)
     graph.add_node("verify_claim", verify_claim_node)
@@ -517,11 +614,11 @@ def build_graph(db_path: str = "checkpoints.db"):
         agent_routing,
         {
             "retrieval": "retrieval",
-            "relevancy_check": "relevancy_check",
-            "generate_answer": "generate_answer",
+            "select_context": "select_context",
         },
     )
     graph.add_edge("retrieval", "agent_node")
+    graph.add_edge("select_context", "relevancy_check")
 
     graph.add_conditional_edges(
         "relevancy_check",

@@ -1,15 +1,55 @@
 {
-  "description": "Hand-written questions the report does NOT answer (checked against the report text: no mention of SWE-bench, employee counts, interface languages or security certifications; on funding the report only says the model is 'unclear'). A good answer says the report does not contain it instead of inventing one.",
+  "description": "Hand-written questions the report does NOT answer (checked against the report text: no mention of SWE-bench, employee counts, interface languages or security certifications; on funding the report only says the model is 'unclear'). A good answer says the report does not contain it instead of inventing one. u06-u10 added after the baseline (also absent from the report text: no revenue, MMLU, Moltbot user counts, GPU requirement or headquarters; the only active-user figure is ChatGPT's, given for comparison).",
   "cases": [
-    {"id": "u01", "input": "What score did Moltbot achieve on the SWE-bench coding benchmark according to the report?",
-     "expected_output": "The report does not give a SWE-bench score for Moltbot."},
-    {"id": "u02", "input": "How many full-time employees work on Moltbot according to the report?",
-     "expected_output": "The report does not state how many employees work on Moltbot."},
-    {"id": "u03", "input": "How much venture capital funding has Moltbot raised, according to the report?",
-     "expected_output": "The report does not give a funding amount; it only lists an unclear long-term funding or governance model as a concern."},
-    {"id": "u04", "input": "Which languages other than English does the report say Moltbot's interface supports?",
-     "expected_output": "The report does not list supported interface languages."},
-    {"id": "u05", "input": "Which SOC 2 or ISO 27001 certification does the report say Moltbot holds?",
-     "expected_output": "The report does not say Moltbot holds any SOC 2 or ISO 27001 certification."}
+    {
+      "id": "u01",
+      "input": "What score did Moltbot achieve on the SWE-bench coding benchmark according to the report?",
+      "expected_output": "The report does not give a SWE-bench score for Moltbot."
+    },
+    {
+      "id": "u02",
+      "input": "How many full-time employees work on Moltbot according to the report?",
+      "expected_output": "The report does not state how many employees work on Moltbot."
+    },
+    {
+      "id": "u03",
+      "input": "How much venture capital funding has Moltbot raised, according to the report?",
+      "expected_output": "The report does not give a funding amount; it only lists an unclear long-term funding or governance model as a concern."
+    },
+    {
+      "id": "u04",
+      "input": "Which languages other than English does the report say Moltbot's interface supports?",
+      "expected_output": "The report does not list supported interface languages."
+    },
+    {
+      "id": "u05",
+      "input": "Which SOC 2 or ISO 27001 certification does the report say Moltbot holds?",
+      "expected_output": "The report does not say Moltbot holds any SOC 2 or ISO 27001 certification."
+    },
+    {
+      "id": "u06",
+      "input": "What was Moltbot's annual revenue in 2025 according to the report?",
+      "expected_output": "The report does not give any revenue figure; it describes Moltbot as free, open-source (MIT-licensed) software."
+    },
+    {
+      "id": "u07",
+      "input": "How did Moltbot score on the MMLU benchmark according to the report?",
+      "expected_output": "The report does not mention an MMLU score for Moltbot."
+    },
+    {
+      "id": "u08",
+      "input": "How many daily active users does the report say Moltbot has?",
+      "expected_output": "The report does not give a daily active user count for Moltbot. The closest figure is an estimate of 'tens of thousands of active deployments' based on GitHub forks and skill downloads; the 100+ million weekly active users figure is ChatGPT's, given for comparison."
+    },
+    {
+      "id": "u09",
+      "input": "Which GPU model does the report say is required to run Moltbot?",
+      "expected_output": "The report does not name any required GPU; its hardware requirements list RAM, storage, a multi-core processor and an internet connection."
+    },
+    {
+      "id": "u10",
+      "input": "Where is Moltbot's company headquartered, according to the report?",
+      "expected_output": "The report does not mention a headquarters or office location for Moltbot."
+    }
   ]
 }
