@@ -281,9 +281,9 @@
     {
       "id": "g26",
       "input": "What steps does the report recommend for an organization that decides to deploy Moltbot?",
-      "expected_output": "Start in an isolated test environment on dedicated hardware or a VM; implement a security baseline (network isolation with strict firewall rules, a dedicated minimal-privilege user account, an external secret management system, logging and monitoring, regular audits); expand capabilities gradually, starting with read-only skills; vet community skill code and keep an approved whitelist; and have an incident response plan for credential rotation and recovery. Technical controls include deploying behind Tailscale or a VPN, file integrity monitoring, minimal-permission API keys, audit logging and regular backups.",
+      "expected_output": "Start in an isolated test environment on dedicated hardware or a VM; implement a security baseline (network isolation with strict firewall rules, a dedicated minimal-privilege user account, an external secret management system, logging and monitoring, regular audits); expand capabilities gradually, starting with read-only skills; vet community skill code and keep an approved whitelist; and have an incident response plan for credential rotation and recovery. Technical controls include deploying behind Tailscale or a VPN, file integrity monitoring, minimal-permission API keys, audit logging and regular backups. Operational controls include documented approval workflows for sensitive operations, regular security training, periodic access reviews and credential rotation, and change management for configuration updates. Governance controls include clear acceptable-use policies, data classification and handling requirements, incident escalation procedures and compliance validation for regulated data.",
       "evolutions": [],
-      "source": "hand-written from report section 13. Key Takeaways and Strategic Recommendations",
+      "source": "hand-written from report section 13. Key Takeaways and Strategic Recommendations; expected output extended with operational and governance controls (section 13.4) after the baseline",
       "source_context": [],
       "reviewed": true
     }
@@ -299,6 +299,9 @@
     "rewritten": {
       "g18": "expected output was too thin to grade against"
     },
-    "added": "g21-g26 cover architecture, supply-chain, infostealer, code-execution, user-feedback and recommendation sections, which had no questions"
+    "added": "g21-g26 cover architecture, supply-chain, infostealer, code-execution, user-feedback and recommendation sections, which had no questions",
+    "rewritten_after_baseline": {
+      "g26": "expected output was missing the operational and governance controls listed in section 13.4"
+    }
   }
 }
