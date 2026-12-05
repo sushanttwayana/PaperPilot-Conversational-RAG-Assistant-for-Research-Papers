@@ -22,3 +22,14 @@ graph.png
 
 model_cache/
 logs/
+
+# local runtime state — the container creates its own
+sessions.json
+checkpoints.db*
+evals/runs/
+uv.lock
+test/
+docker_install_on_AWS.txt
+evals/
+evaluate.py
+requirements-dev.txt

@@ -1,4 +1,5 @@
 import json
+import logging
 import tempfile
 import uuid
 from datetime import datetime
@@ -43,6 +44,23 @@ def load_sessions() -> dict:
         return json.loads(SESSIONS_FILE.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
+
+
+_logger = logging.getLogger("papeer.app")
+
+
+def _flash(section: str, kind: str, msg: str) -> None:
+    """Queue a sidebar message that survives the st.rerun() after loading documents.
+
+    Each loader calls st.rerun() to refresh "Loaded Documents", which would
+    otherwise wipe the success/error message before the user could read it.
+    """
+    st.session_state.setdefault(f"load_messages_{section}", []).append((kind, msg))
+
+
+def _show_flash(section: str) -> None:
+    for kind, msg in st.session_state.pop(f"load_messages_{section}", []):
+        getattr(st, kind)(msg)
 
 
 def save_sessions(sessions_meta: dict) -> None:
@@ -232,6 +250,7 @@ with st.sidebar:
     st.markdown("## 📄 Documents")
 
     # ── Section 1: File upload ─────────────────────────────────────────────────
+    # Files are indexed as soon as they are dropped in — no extra button to miss.
     st.markdown("**Upload Files**")
     uploaded_files = st.file_uploader(
         "PDF, TXT, or Markdown",
@@ -240,36 +259,40 @@ with st.sidebar:
         key=f"uploader_{active_sid}",
         label_visibility="collapsed",
     )
-    if st.button("Add Files", use_container_width=True, key="btn_add_files"):
-        if uploaded_files:
-            processed_key = f"processed_files_{active_sid}"
-            if processed_key not in st.session_state:
-                st.session_state[processed_key] = set()
-            with st.spinner("Processing files…"):
-                for f in uploaded_files:
-                    if f.name in st.session_state[processed_key]:
-                        st.info(f"Already loaded: {f.name}")
-                        continue
-                    suffix = Path(f.name).suffix
-                    tmp_path = None
-                    try:
-                        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                            tmp.write(f.read())
-                            tmp_path = tmp.name
-                        docs = load_document(tmp_path)
-                        for doc in docs:
-                            doc.metadata["title"] = Path(f.name).stem
-                        add_paper(docs, active_sid)
-                        st.session_state[processed_key].add(f.name)
-                        st.success(f"Added: {f.name}")
-                    except Exception as e:
-                        st.error(f"Failed: {f.name} — {e}")
-                    finally:
-                        if tmp_path:
-                            Path(tmp_path).unlink(missing_ok=True)
-            st.rerun()
-        else:
-            st.warning("No files selected.")
+    # Each upload is tried once (keyed by Streamlit's per-upload file_id), so a
+    # failed file is not retried on every rerun; remove and re-add it to retry.
+    attempted = st.session_state.setdefault(f"attempted_uploads_{active_sid}", set())
+    pending = [f for f in uploaded_files or [] if f.file_id not in attempted]
+    if pending:
+        try:
+            already = set(list_papers(active_sid))
+        except Exception:
+            already = set()
+        with st.spinner(f"Indexing {len(pending)} file(s)…"):
+            for f in pending:
+                attempted.add(f.file_id)
+                title = Path(f.name).stem
+                if title in already:
+                    _flash("upload", "info", f"Already loaded: {f.name}")
+                    continue
+                tmp_path = None
+                try:
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=Path(f.name).suffix) as tmp:
+                        tmp.write(f.getvalue())
+                        tmp_path = tmp.name
+                    docs = load_document(tmp_path)
+                    for doc in docs:
+                        doc.metadata["title"] = title
+                    add_paper(docs, active_sid)
+                    _flash("upload", "success", f"Added: {f.name} ({len(docs)} chunks)")
+                except Exception as e:
+                    _logger.exception("Failed to load file %s", f.name)
+                    _flash("upload", "error", f"Failed: {f.name} — {e}. Remove it and upload again to retry.")
+                finally:
+                    if tmp_path:
+                        Path(tmp_path).unlink(missing_ok=True)
+        st.rerun()  # refresh "Loaded Documents"
+    _show_flash("upload")
 
     # ── Section 2: Web URL loader ──────────────────────────────────────────────
     st.markdown("**Web Pages**")
@@ -288,12 +311,14 @@ with st.sidebar:
                     try:
                         docs = load_webpage(url)
                         add_paper(docs, active_sid)
-                        st.success(f"Loaded: {url[:60]}")
+                        _flash("urls", "success", f"Loaded: {url[:60]}")
                     except Exception as e:
-                        st.error(f"Failed: {url[:60]} — {e}")
+                        _logger.exception("Failed to load URL %s", url)
+                        _flash("urls", "error", f"Failed: {url[:60]} — {e}")
             st.rerun()
         else:
             st.warning("Enter at least one URL.")
+    _show_flash("urls")
 
     # ── Section 3: ArXiv loader ────────────────────────────────────────────────
     st.markdown("**ArXiv Papers**")
@@ -310,12 +335,14 @@ with st.sidebar:
                     docs = load_arxiv(arxiv_title.strip())
                     add_paper(docs, active_sid)
                     loaded_title = docs[0].metadata.get("title") if docs else arxiv_title.strip()
-                    st.success(f"Loaded: {loaded_title}")
+                    _flash("arxiv", "success", f"Loaded: {loaded_title}")
                 except Exception as e:
-                    st.error(f"Failed: {e}")
+                    _logger.exception("Failed to load arXiv paper %s", arxiv_title)
+                    _flash("arxiv", "error", f"Failed: {e}")
             st.rerun()
         else:
             st.warning("Enter a paper title or ArXiv ID.")
+    _show_flash("arxiv")
 
     # ── Loaded Documents list ──────────────────────────────────────────────────
     st.divider()
