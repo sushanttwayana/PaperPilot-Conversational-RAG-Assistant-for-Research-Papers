@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import sqlite3
+import uuid
 import warnings
 from typing import Annotated
 
@@ -48,6 +49,8 @@ class RAGState(MessagesState):
     papers_overview: str | None  # titles + opening excerpts, set by the router
     user_question: str | None  # the question as the user typed it; a query rewrite only changes `query`
     sources: list[dict] | None  # numbered sources behind the answer's [n] citations (for the UI)
+    question_scope: str | None  # "specific" (one fact) or "broad" (several points); see question_scope()
+    raw_question: str | None  # what the user typed, when it was rewritten into a standalone question
 
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -98,12 +101,112 @@ def _papers_block(session_id: str | None) -> str:
     return "\n".join(f"- {title}: \"{excerpt}...\"" for title, excerpt in overviews)
 
 
+# ── Question scope ────────────────────────────────────────────────────────────
+# One cheap, deterministic decision (no LLM call) that sizes both the context and the
+# answer. "specific" questions ask for one fact (a number, name, date, yes/no) and get a
+# few chunks and a 1-3 sentence answer. "broad" questions (compare / list / explain how /
+# factors / steps / feedback / summarize, or two questions in one) get more chunks and an
+# answer that covers every point the sources give. The 5 Dec evaluation showed why: one
+# fixed size (6 chunks, 2-6 sentences) made broad answers correct but incomplete.
+# When unsure, long questions count as broad: a slightly longer answer costs less than a
+# missing fact.
+_BROAD_KW = re.compile(
+    r"\b(compar\w*|contrast\w*|differ\w*|versus|vs\.?|list\w*|enumerat\w*|summar\w*|overview|"
+    r"explain\w*|describ\w*|why|factors?|reasons?|steps?|recommend\w*|advantages?|disadvantages?|"
+    r"pros|cons|benefits?|risks?|challenges?|limitations?|weaknes\w*|strengths?|feedback|"
+    r"critici\w*|concerns?|implications?|impacts?|relat\w*|role|approach\w*|architecture|"
+    r"workflows?|process\w*|features?|capabilit\w*|vulnerabilit\w*|lessons?|metrics|"
+    r"contributions?|findings?|main|key|happen\w*)\b", re.I)
+_HOW = re.compile(r"\bhow (?:does|do|did|can|could|would|should|is|are|was|were)\b", re.I)
+_SPECIFIC_CUE = re.compile(
+    r"\b(how (?:many|much|long|old)|when|who|where|which|score[ds]?|number|count|percentage|"
+    r"price|cost|date|year|version|name)\b", re.I)
+
+# "X ..., and which/what/how Y?" asks two things at once.
+_MULTI_PART = re.compile(r"\b(?:and|also|as well as)\s+(?:what|which|how|why|who|when|where)\b", re.I)
+
+
+def question_scope(q: str) -> str:
+    if _BROAD_KW.search(q) or _MULTI_PART.search(q):
+        return "broad"
+    if _HOW.search(q) and not _SPECIFIC_CUE.search(q):
+        return "broad"
+    if _SPECIFIC_CUE.search(q) or len(q.split()) <= 12:
+        return "specific"
+    return "broad"
+
+
+# ── Follow-up questions ───────────────────────────────────────────────────────
+# A follow-up like "How much does that option cost?" only makes sense with the earlier
+# turn. The retrieval agent sees the chat history, but the router, reranker, relevancy
+# check and answer writer only see the question itself — so a follow-up is first
+# rewritten into a standalone question ("How much does a Raspberry Pi deployment of
+# Moltbot cost?") that every step then uses. The rewrite costs one call on the fast
+# tier (local Ollama), and only runs when the question looks like it depends on context.
+
+_FOLLOW_UP = re.compile(
+    r"\b(it|its|it's|they|them|their|theirs|this|that|these|those|he|him|his|she|her|"
+    r"above|previous|earlier|former|latter|same|such|there|then)\b", re.I)
+
+CONTEXTUALIZE_SYSTEM = (
+    "You rewrite the user's latest question so it can be understood without the "
+    "conversation. Replace pronouns and references (it, that, this option, they, the "
+    "same, there...) with what they refer to in the earlier turn. Keep everything else "
+    "as the user wrote it: same intent, same scope, no added details or assumptions. "
+    "Do not answer the question. If it already makes sense on its own, return it unchanged.\n\n"
+    "Return ONLY the rewritten question, as plain text."
+)
+
+
+def _previous_turn(messages: list) -> tuple[str, str] | None:
+    """(previous user question, previous answer) before the latest message, if any."""
+    question = answer = None
+    for msg in reversed(messages[:-1]):
+        if isinstance(msg, AIMessage) and answer is None and msg.response_metadata.get("kind") == ANSWER_KIND:
+            answer = msg.content
+        elif (isinstance(msg, HumanMessage)
+              and msg.response_metadata.get("kind") != REWRITE_KIND):
+            question = msg.content
+            break
+    return (question, answer or "") if question else None
+
+
+def _standalone_question(messages: list) -> str:
+    """The latest question, rewritten to stand alone if it refers back to the previous turn."""
+    question = messages[-1].content
+    previous = _previous_turn(messages)
+    if not previous or not (_FOLLOW_UP.search(question) or len(question.split()) <= 5):
+        return question
+    prev_q, prev_a = previous
+    try:
+        response = rewrite_llm.invoke([
+            {"role": "system", "content": CONTEXTUALIZE_SYSTEM},
+            {"role": "user", "content": (
+                f"Earlier question: {prev_q}\n"
+                f"Earlier answer (excerpt): {prev_a[:600]}\n\n"
+                f"Latest question: {question}\n\nRewritten latest question:")},
+        ])
+        rewritten = response.content.strip().strip('"').strip()
+    except Exception as exc:  # never fail a turn because the rewrite failed
+        logger.warning("FOLLOW-UP rewrite failed (%s) — using the question as typed", exc)
+        return question
+    if not rewritten or len(rewritten) > 4 * len(question) + 200:
+        return question  # empty or an answer instead of a question
+    if rewritten != question:
+        logger.info("FOLLOW-UP %r → %r", question, rewritten)
+    return rewritten
+
+
 def router_node(state: RAGState) -> dict:
-    query = state["messages"][-1].content
+    typed = state["messages"][-1].content
+    query = _standalone_question(state["messages"])
     papers = _papers_block(state.get("session_id"))  # fetched once per question, reused by the agent
     decision: RouterDecision = router_chain.invoke({"query": query, "papers": papers})
-    logger.info("ROUTER    route=%s  query=%.120s", decision.route, query)
-    return {"route": decision.route, "papers_overview": papers, "user_question": query}
+    scope = question_scope(query)
+    logger.info("ROUTER    route=%s  scope=%s  query=%.120s", decision.route, scope, query)
+    return {"route": decision.route, "papers_overview": papers, "user_question": query,
+            "query": query, "question_scope": scope,
+            "raw_question": typed if query != typed else None}
 
 
 # ── Tool schemas ──────────────────────────────────────────────────────────────
@@ -258,8 +361,12 @@ RELEVANCY_CHECK_SYSTEM = (
     "In `reason`, name the fact from the chunks that answers the question, or say what is missing."
 )
 
-# Every chunk the answer writer will see goes into the relevancy check, up to this length each.
+# The relevancy check reads the best chunks (reranked order), up to this length each.
+# It only has to find one part of the answer, so 6 chunks are enough even when a broad
+# question passes 10 to the answer writer, and the prompt stays within the local
+# qwen3:8b context window (6 x 1,200 chars ≈ 1,800 tokens).
 RELEVANCY_CHUNK_CHARS = 1200
+RELEVANCY_MAX_CHUNKS = 6
 
 relevancy_llm = structured("relevancy", RelevancyDecision)
 rewrite_llm = chat("rewrite")
@@ -290,9 +397,26 @@ def agent_node(state: RAGState) -> dict:
         "\n\nPapers uploaded in this session (title: opening excerpt):\n"
         f"{state.get('papers_overview') or '(unknown)'}\n"
         "Questions about these papers' subject belong to retrieve_from_vectorstore, not web_search."
+        + _SEARCH_SIZE_HINT[_scope(state)]
+        + (f"\n\nThe latest message is a follow-up. As a standalone question it reads: "
+           f"\"{state['user_question']}\"" if state.get("raw_question") else "")
     )
     messages = [{"role": "system", "content": system}] + state["messages"]
     response = retrieval_llm.invoke(messages)
+    if (not getattr(response, "tool_calls", None) and current_attempts == 0
+            and not state.get("retrieved_docs")):
+        # The prompt says "always search at least once", but a follow-up whose topic was
+        # already answered in the chat history can make the model reply DONE without
+        # searching (seen in the 12 Dec evaluation, f01/f03: 0 searches → 0 chunks → "I
+        # couldn't find it"). Don't rely on the model: run the search ourselves with the
+        # standalone question, in the same shape as a model-issued tool call.
+        query = _question(state)
+        k = min(_context_top_k(state), 10)  # RetrieverInput allows at most 10
+        logger.warning("AGENT     made no search on the first attempt → searching the vector store "
+                       "for %r (k=%d)", query, k)
+        response = AIMessage(content="", tool_calls=[{
+            "name": "retrieve_from_vectorstore", "args": {"query": query, "k": k},
+            "id": f"forced_{uuid.uuid4().hex[:12]}", "type": "tool_call"}])
     if not getattr(response, "tool_calls", None):
         logger.info("AGENT     stopped searching after %d call(s) (%d chunks collected)",
                     current_attempts, len(state.get("retrieved_docs") or []))
@@ -300,6 +424,21 @@ def agent_node(state: RAGState) -> dict:
     if getattr(response, "tool_calls", None):
         updates["retrieval_attempts"] = current_attempts + 1
     return updates
+
+
+def _scope(state: RAGState) -> str:
+    return state.get("question_scope") or "broad"
+
+
+def _context_top_k(state: RAGState) -> int:
+    return CONTEXT_TOP_K_BROAD if _scope(state) == "broad" else CONTEXT_TOP_K
+
+
+_SEARCH_SIZE_HINT = {
+    "specific": "\n\nThis question asks for a specific fact: use k=4-6.",
+    "broad": "\n\nThis question asks for several points (a comparison, list, explanation or "
+             "summary): use k=8-10 so the search covers every relevant section.",
+}
 
 
 def _question(state: RAGState) -> str:
@@ -313,21 +452,25 @@ def select_context_node(state: RAGState) -> dict:
 
     The agent may collect 10+ chunks over several searches; most are off-topic noise that
     lowers answer quality (padding, unsupported claims) and adds latency. Rerank everything
-    collected against the question and keep the best CONTEXT_TOP_K.
+    collected against the question and keep the best CONTEXT_TOP_K (specific questions) or
+    CONTEXT_TOP_K_BROAD (broad ones, whose facts are spread over more sections).
     """
     docs = state.get("retrieved_docs") or []
-    if len(docs) <= CONTEXT_TOP_K:
+    top_k = _context_top_k(state)
+    if len(docs) <= top_k:
         return {}
-    kept = (rerank(_question(state), docs, top_k=CONTEXT_TOP_K) if RERANKER_ENABLED
-            else docs[:CONTEXT_TOP_K])
-    logger.info("CONTEXT   kept %d of %d collected chunks for the answer", len(kept), len(docs))
+    kept = (rerank(_question(state), docs, top_k=top_k) if RERANKER_ENABLED
+            else docs[:top_k])
+    logger.info("CONTEXT   kept %d of %d collected chunks for the answer (scope=%s)",
+                len(kept), len(docs), _scope(state))
     return {"retrieved_docs": kept}
 
 
 def relevancy_check_node(state: RAGState) -> dict:
     query = _question(state)
     docs = state.get("retrieved_docs") or []
-    doc_snippets = "\n\n---\n\n".join(doc.page_content[:RELEVANCY_CHUNK_CHARS] for doc in docs)
+    doc_snippets = "\n\n---\n\n".join(
+        doc.page_content[:RELEVANCY_CHUNK_CHARS] for doc in docs[:RELEVANCY_MAX_CHUNKS])
     if not doc_snippets:
         return {"is_relevant": False}
     prompt = (
@@ -435,13 +578,29 @@ Rules:
 - Use only facts stated in the sources. Do not add background knowledge, examples, best practices or recommendations that the sources do not contain.
 - If the sources do not contain the answer, say so plainly, e.g. "The uploaded document does not mention ...". Never guess or estimate a number, score, date, name or price.
 - If the sources answer only part of the question, answer that part and say which part is not covered.
-- Be concise: start with the direct answer. Use 2-6 sentences or a short bullet list; write more only when the question asks for detail, a comparison or a list of many items. Avoid tables unless asked for one.
+- {length_rule}
+- Do not repeat a point, and do not pad: no introductions, background or closing summaries. Avoid tables unless asked for one.
 - After each fact, cite the number of its source in square brackets, e.g. [1] or [2][4]. Use only this format.
 
 Sources:
 {context}
 
 Question: {question}"""
+
+
+# Length rule per question scope (see question_scope). The 5 Dec evaluation: a single
+# "2-6 sentences" rule fixed padding but made broad answers drop facts (Correctness
+# 0.89 → 0.72, judge: "correct but omits key facts"). Broad answers must be complete —
+# complete means every point *the sources* give, never outside knowledge.
+ANSWER_LENGTH_RULE = {
+    "specific": "Answer in 1-3 sentences: the direct answer first, then only the detail that supports it.",
+    "broad": (
+        "This question asks for several points. Start with a one-sentence direct answer, then a "
+        "bulleted list that covers every distinct point in the sources that answers the question "
+        "(usually 4-10 bullets), one fact per bullet, each bullet one or two sentences with its "
+        "citation. Include supporting specifics the sources give (names, numbers, short quotes)."
+    ),
+}
 
 
 def _source_label(doc: Document, i: int) -> str:
@@ -511,7 +670,9 @@ def generate_answer_node(state: RAGState) -> dict:
             if not docs:
                 answer = "I don't know the answer."
             else:
-                prompt = GROUNDED_ANSWER_PROMPT.format(context=_format_context(docs), question=query)
+                prompt = GROUNDED_ANSWER_PROMPT.format(
+                    context=_format_context(docs), question=query,
+                    length_rule=ANSWER_LENGTH_RULE[_scope(state)])
                 answer = _normalize_citations(_generate(prompt))
                 sources = _cited_sources(answer, docs)
 
@@ -556,7 +717,8 @@ def generate_answer_node(state: RAGState) -> dict:
 # ── Graph ─────────────────────────────────────────────────────────────────────
 
 MAX_RETRIEVAL_ATTEMPTS = 2  # 13/25 eval questions used all 3 searches; a third rarely added anything
-CONTEXT_TOP_K = int(os.getenv("CONTEXT_TOP_K", "6"))  # chunks passed to the answer writer
+CONTEXT_TOP_K = int(os.getenv("CONTEXT_TOP_K", "6"))  # chunks passed to the answer writer (specific questions)
+CONTEXT_TOP_K_BROAD = int(os.getenv("CONTEXT_TOP_K_BROAD", "10"))  # ... for broad questions
 
 
 def route_query(state: RAGState) -> str:

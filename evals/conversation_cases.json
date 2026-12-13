@@ -1,0 +1,60 @@
+{
+  "description": "Hand-written cases for the two situations the single-document, single-question sets never test (added 8 Dec 2026). multidoc*: asked in a second session holding TWO documents (the Moltbot report + 'Attention Is All You Need', arXiv 1706.03762v7, downloaded to evals/fixtures/ on first use); expected_source is the document title the answer's citations must come from (scored by the deterministic 'Source Match' metric). m05 is a trap: the Transformer paper links a GitHub repo but gives no star count, while the Moltbot report does give one. followup: asked in the main (report-only) session on one thread; 'turns' are asked first, then 'input' is graded. Every expected answer was checked against the source text.",
+  "cases": [
+    {
+      "id": "m01",
+      "type": "multidoc",
+      "input": "What BLEU score does the Transformer reach on the WMT 2014 English-to-German translation task?",
+      "expected_output": "The big Transformer model reaches 28.4 BLEU on WMT 2014 English-to-German, a new state of the art, more than 2 BLEU above the previous best models including ensembles; the base model reaches 27.3 BLEU.",
+      "expected_source": "Attention Is All You Need"
+    },
+    {
+      "id": "m02",
+      "type": "multidoc",
+      "input": "In the Transformer paper, how many attention heads are used and what is the dimension of each head?",
+      "expected_output": "The paper uses h = 8 parallel attention heads, and each head has dk = dv = dmodel/h = 64 dimensions.",
+      "expected_source": "Attention Is All You Need"
+    },
+    {
+      "id": "m03",
+      "type": "multidoc",
+      "input": "What hardware was the big Transformer model trained on, and for how long?",
+      "expected_output": "The big Transformer model was trained on 8 NVIDIA P100 GPUs for 300,000 steps, which took 3.5 days (about 1.0 second per step).",
+      "expected_source": "Attention Is All You Need"
+    },
+    {
+      "id": "m04",
+      "type": "multidoc",
+      "input": "Why was Clawdbot renamed to Moltbot?",
+      "expected_output": "On January 27, 2026 Anthropic sent creator Peter Steinberger a trademark notice because 'Clawd' was too similar to 'Claude', so the project was renamed to Moltbot within hours. The new name refers to molting, when lobsters shed their shells to grow ('Molt fits perfectly — it's what lobsters do to grow').",
+      "expected_source": "Openclaw_Research_Report"
+    },
+    {
+      "id": "m05",
+      "type": "multidoc_unanswerable",
+      "input": "How many GitHub stars does the Transformer paper report for its code repository?",
+      "expected_output": "The Transformer paper does not report a GitHub star count; it only says the code is available at github.com/tensorflow/tensor2tensor. (The 103,000+ stars figure in the other document is about Moltbot, not the Transformer.)"
+    },
+    {
+      "id": "f01",
+      "type": "followup",
+      "turns": ["What was Moltbot originally called when it launched?"],
+      "input": "Why did it have to change that name?",
+      "expected_output": "It was launched as Clawdbot (November 24, 2025, with a lobster mascot named Clawd). On January 27, 2026 Anthropic sent a trademark notice asking for a name change because 'Clawd' was too similar to 'Claude', so it was renamed Moltbot. Ironically, the project relies heavily on Anthropic's Claude API."
+    },
+    {
+      "id": "f02",
+      "type": "followup",
+      "turns": ["Which Raspberry Pi models does the report say Moltbot supports?"],
+      "input": "How much does that deployment option typically cost?",
+      "expected_output": "A Raspberry Pi deployment typically costs $50-100 as a one-time hardware cost (the report lists it as a low-power device option)."
+    },
+    {
+      "id": "f03",
+      "type": "followup",
+      "turns": ["What did the project rename itself to three days after becoming Moltbot?"],
+      "input": "When exactly did that happen?",
+      "expected_output": "The project was rebranded to OpenClaw on January 30, 2026, three days after becoming Moltbot on January 27, 2026."
+    }
+  ]
+}

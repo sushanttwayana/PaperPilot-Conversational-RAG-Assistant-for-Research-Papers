@@ -9,8 +9,15 @@ What it measures
                        Contextual Precision / Recall / Relevancy, Answer Relevancy,
                        Faithfulness, Correctness (GEval vs the expected answer)
                      unanswerable questions (evals/unanswerable.json, hand-written):
-                       Faithfulness, Abstention (GEval: says "not in the report" instead
-                       of inventing an answer)
+                       Abstention (GEval: says "not in the report" instead of inventing
+                       an answer)
+                     conversation cases (evals/conversation_cases.json, hand-written):
+                       questions in a session with TWO documents (Faithfulness, Correctness,
+                       and a deterministic Source Match: did the citations come from the
+                       right document?) and follow-ups asked after an earlier turn on the
+                       same thread (Faithfulness, Correctness)
+
+summary.md opens with the FINAL_BAR check: PASS only if every criterion is measured and met.
 
 Judge
     The "judge" tier in backend/llm_config.py (nemotron-3-super-120b, then
@@ -45,6 +52,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -75,6 +83,7 @@ from langchain_core.messages import HumanMessage  # noqa: E402
 
 from backend.llm_config import (  # noqa: E402
     EMBEDDING_MODEL,
+    TRUNCATION_NOTE,
     describe,
     get_embeddings,
     tier_config,
@@ -90,9 +99,33 @@ EVAL_DIR = Path("evals")
 GOLDENS_FILE = EVAL_DIR / "goldens.json"
 UNANSWERABLE_FILE = EVAL_DIR / "unanswerable.json"
 ROUTING_FILE = EVAL_DIR / "routing_cases.json"
+CONVERSATION_FILE = EVAL_DIR / "conversation_cases.json"  # multi-document + follow-up cases
+# Second document for the multi-document session: unrelated to the report, with
+# easy-to-check facts. Downloaded once (gitignored), titled as the app titles arXiv papers.
+SECOND_DOC_PATH = EVAL_DIR / "fixtures" / "attention_is_all_you_need_1706.03762v7.pdf"
+SECOND_DOC_URL = "https://arxiv.org/pdf/1706.03762v7"
+SECOND_DOC_TITLE = "Attention Is All You Need"
 RUNS_DIR = EVAL_DIR / "runs"
 
 METRIC_THRESHOLD = 0.7
+TESTSET_FILES = (GOLDENS_FILE, UNANSWERABLE_FILE, ROUTING_FILE, CONVERSATION_FILE)
+
+# The bar a run must clear for the system to count as final (recommendation B7).
+# (summary key, statistic, comparison, target). Pass it on two runs in a row before
+# calling it final: free-tier judges vary by ~0.05 between runs.
+FINAL_BAR = [
+    ("Routing accuracy", "routing", ">=", 1.00),
+    ("answerable · Faithfulness", "mean", ">=", 0.88),
+    ("answerable · Correctness", "mean", ">=", 0.85),
+    ("answerable · Contextual Recall", "mean", ">=", 0.90),
+    ("unanswerable · Abstention", "pass_rate", ">=", 1.00),
+    ("multidoc · Source Match", "mean", ">=", 0.90),
+    ("multidoc · Correctness", "mean", ">=", 0.80),
+    ("multidoc_unanswerable · Abstention", "pass_rate", ">=", 1.00),
+    ("followup · Correctness", "mean", ">=", 0.80),
+    ("Latency p95 (s)", "latency_p95", "<=", 35.0),
+    ("Pipeline errors", "pipeline_errors", "<=", 0),
+]
 MAX_CONTEXTS = 10        # report sections the synthesizer builds questions from
 GOLDENS_PER_CONTEXT = 2  # → up to 20 generated questions
 
@@ -241,7 +274,18 @@ def build_metrics(case_type: str, strict: bool) -> dict:
     # an invented figure scores 1.0 unless the context contradicts it. A RAG answer must be
     # supported by its context, so unsupported claims are penalized too.
     faithfulness = lambda: FaithfulnessMetric(model=j(), penalize_ambiguous_claims=True, **common)  # noqa: E731
-    if case_type == "unanswerable":
+    correctness = lambda: GEval(  # noqa: E731
+        name="Correctness", model=j(), evaluation_steps=CORRECTNESS_STEPS,
+        evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
+                           SingleTurnParams.EXPECTED_OUTPUT],
+        threshold=METRIC_THRESHOLD, async_mode=False,
+    )
+    if case_type in ("multidoc", "followup"):
+        # Lighter set (quota): these cases test document choice and follow-up handling,
+        # which Correctness and Faithfulness capture; multidoc also gets the free,
+        # deterministic Source Match (see source_match()).
+        return {"Faithfulness": faithfulness(), "Correctness": correctness()}
+    if case_type in ("unanswerable", "multidoc_unanswerable"):
         # No Faithfulness here: a correct abstention ("the report does not mention X") can never be
         # "supported" by the context, so with unsupported claims penalized it scores 0 (seen on u04
         # in the baseline). Abstention is the metric that measures these questions.
@@ -259,12 +303,7 @@ def build_metrics(case_type: str, strict: bool) -> dict:
         "Contextual Relevancy": ContextualRelevancyMetric(model=j(), **common),
         "Answer Relevancy": AnswerRelevancyMetric(model=j(), **common),
         "Faithfulness": faithfulness(),
-        "Correctness": GEval(
-            name="Correctness", model=j(), evaluation_steps=CORRECTNESS_STEPS,
-            evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
-                               SingleTurnParams.EXPECTED_OUTPUT],
-            threshold=METRIC_THRESHOLD, async_mode=False,
-        ),
+        "Correctness": correctness(),
     }
 
 
@@ -383,8 +422,10 @@ def load_rag_cases(limit: int | None, allow_unreviewed: bool) -> list[dict]:
         sys.exit(f"{len(unreviewed)} questions in {GOLDENS_FILE} are not reviewed yet ({', '.join(unreviewed[:8])}…). "
                  f"Review {GOLDENS_FILE} and set \"reviewed\": true, or pass --allow-unreviewed for a trial run.")
     unanswerable = json.loads(UNANSWERABLE_FILE.read_text(encoding="utf-8"))["cases"]
+    conversation = json.loads(CONVERSATION_FILE.read_text(encoding="utf-8"))["cases"]
     cases = ([{**g, "type": "answerable"} for g in goldens[:limit]]
-             + [{**u, "type": "unanswerable"} for u in unanswerable[:limit]])
+             + [{**u, "type": "unanswerable"} for u in unanswerable[:limit]]
+             + conversation[:limit])
     return cases
 
 
@@ -410,12 +451,35 @@ def ensure_session(run: dict) -> str:
     return session_id
 
 
+def ensure_multi_session(run: dict) -> str:
+    """A second collection holding the report AND an unrelated paper (multidoc cases)."""
+    from backend.vector_store import add_paper, get_collection_name, qdrant_client
+
+    session_id = run["session_id"] + "_multi"
+    if not qdrant_client.collection_exists(get_collection_name(session_id)):
+        if not SECOND_DOC_PATH.exists():
+            SECOND_DOC_PATH.parent.mkdir(parents=True, exist_ok=True)
+            print(f"Downloading {SECOND_DOC_URL} → {SECOND_DOC_PATH}")
+            urllib.request.urlretrieve(SECOND_DOC_URL, SECOND_DOC_PATH)
+        add_paper(load_document(PDF_PATH), session_id)  # embeddings come from the local cache
+        second = load_document(str(SECOND_DOC_PATH))
+        for doc in second:
+            doc.metadata["title"] = SECOND_DOC_TITLE
+        add_paper(second, session_id)
+    return session_id
+
+
 def delete_session(session_id: str) -> None:
     from backend.vector_store import get_collection_name, qdrant_client
 
     name = get_collection_name(session_id)
-    if qdrant_client.collection_exists(name):
-        qdrant_client.delete_collection(name)
+    # Cleanup is best-effort: a Qdrant timeout here must never prevent the summary being written.
+    try:
+        if qdrant_client.collection_exists(name):
+            qdrant_client.delete_collection(name)
+    except Exception as exc:
+        print(f"WARNING: could not delete Qdrant collection {name} ({type(exc).__name__}); "
+              f"delete it manually if it is still there.")
 
 
 def run_routing(session_id: str, limit: int | None) -> dict:
@@ -441,12 +505,8 @@ def run_routing(session_id: str, limit: int | None) -> dict:
     }
 
 
-def ask_rag(graph, session_id: str, case: dict) -> dict:
-    """Ask the question exactly as a user would (same input state as app.py)."""
-    query = case["input"]
-    config = {"configurable": {"thread_id": f"{session_id}_{case['id']}"}}
-    start = time.perf_counter()
-    state = graph.invoke({
+def _ask(graph, session_id: str, config: dict, query: str) -> dict:
+    return graph.invoke({
         "messages": [HumanMessage(content=query)],
         "session_id": session_id,
         "query": query,
@@ -460,10 +520,28 @@ def ask_rag(graph, session_id: str, case: dict) -> dict:
         "is_relevant": None,
         "rewrite_count": 0,
     }, config=config)
+
+
+def ask_rag(graph, session_id: str, case: dict) -> dict:
+    """Ask the question exactly as a user would (same input state as app.py).
+
+    Follow-up cases first ask their earlier `turns` on the same thread; only the final
+    question is timed and graded.
+    """
+    config = {"configurable": {"thread_id": f"{session_id}_{case['id']}"}}
+    for turn in case.get("turns") or []:
+        _ask(graph, session_id, config, turn)
+    start = time.perf_counter()
+    state = _ask(graph, session_id, config, case["input"])
     docs = state.get("retrieved_docs") or []
+    answer = state.get("answer") or ""
     return {
-        "answer": state.get("answer") or "",
+        "answer": answer,
         "route": state.get("route"),
+        "question_scope": state.get("question_scope"),
+        "standalone_question": state.get("user_question"),
+        "cited_titles": [src.get("title") for src in state.get("sources") or []],
+        "truncated": TRUNCATION_NOTE.strip() in answer,
         "retrieval_context": [d.page_content for d in docs],
         "context_sources": [d.metadata.get("url") or d.metadata.get("source") or d.metadata.get("title")
                             for d in docs],
@@ -471,9 +549,45 @@ def ask_rag(graph, session_id: str, case: dict) -> dict:
     }
 
 
+def _metric_details(metric) -> dict:
+    """The judge's step-by-step verdicts behind a score, so a low score can be audited.
+
+    A score alone can't be checked: e.g. Faithfulness 0.50 came with the reason "no
+    contradictions" — only the per-claim verdicts show which claim the judge could not
+    find in the context. GEval metrics (Correctness, Abstention) have no verdicts; their
+    reason already lists what is missing.
+    """
+    def dump(items):
+        return [i.model_dump() if hasattr(i, "model_dump") else i for i in (items or [])]
+
+    out = {}
+    for attr in ("claims", "statements", "verdicts"):
+        if getattr(metric, attr, None):
+            out[attr] = dump(getattr(metric, attr))
+    return out
+
+
+def judge_input(case: dict) -> str:
+    """The question as the judge must read it: a follow-up only makes sense with its earlier turns."""
+    if not case.get("turns"):
+        return case["input"]
+    earlier = "\n".join(f"- {t}" for t in case["turns"])
+    return f"Earlier questions in this conversation:\n{earlier}\nFollow-up question: {case['input']}"
+
+
+def source_match(case: dict) -> dict:
+    """Deterministic (no judge): share of the answer's cited sources that come from the
+    document the question is about. An answer with no citations scores 0."""
+    cited = case["rag"].get("cited_titles") or []
+    score = sum(t == case["expected_source"] for t in cited) / len(cited) if cited else 0.0
+    return {"score": round(score, 3), "passed": score >= 0.9,
+            "reason": f"cited {cited or 'nothing'}; expected only {case['expected_source']!r}",
+            "judge": {}, "error": None}
+
+
 def score_metric(case: dict, name: str, metric) -> dict:
     tc = LLMTestCase(
-        input=case["input"],
+        input=judge_input(case),
         actual_output=case["rag"]["answer"],
         expected_output=case.get("expected_output"),
         # DeepEval rejects an empty list; a direct_answer route retrieves nothing, which
@@ -484,7 +598,7 @@ def score_metric(case: dict, name: str, metric) -> dict:
     try:
         metric.measure(tc)
         return {"score": metric.score, "passed": bool(metric.success), "reason": metric.reason,
-                "judge": dict(judge.used), "error": None}
+                "judge": dict(judge.used), "error": None, "details": _metric_details(metric)}
     except Exception as exc:
         return {"score": None, "passed": False, "reason": None, "judge": dict(judge.used),
                 "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
@@ -517,7 +631,7 @@ def new_run(args) -> dict:
             "embedding_model": EMBEDDING_MODEL,
             "reranker": {"enabled": RERANKER_ENABLED, "model": RERANKER_MODEL, "candidates": RERANK_CANDIDATES},
             "metric_threshold": METRIC_THRESHOLD,
-            "testset_hash": _file_hash(GOLDENS_FILE, UNANSWERABLE_FILE, ROUTING_FILE),
+            "testset_hash": _file_hash(*TESTSET_FILES),
             "limit": args.limit,
         },
         "routing": None,
@@ -561,6 +675,9 @@ def summarize(run: dict) -> dict:
     latencies = sorted(c["rag"]["latency_s"] for c in run["cases"].values() if c.get("rag"))
     rag_errors = [cid for cid, c in run["cases"].items() if c.get("rag_error")]
     routes = Counter(c["rag"]["route"] for c in run["cases"].values() if c.get("rag"))
+    answered = {cid: c["rag"] for cid, c in run["cases"].items()
+                if c.get("rag") and c["type"] == "answerable"}
+    lengths = sorted(len(r["answer"]) for r in answered.values())
     return {
         "metrics": table,
         "routing_accuracy": (run.get("routing") or {}).get("accuracy"),
@@ -572,7 +689,37 @@ def summarize(run: dict) -> dict:
         },
         "judge_usage": {m: f"{n} ({n / total:.0%})" for m, n in judge.most_common()} if total else {},
         "pipeline_errors": rag_errors,
+        "answers": {
+            "median_chars": lengths[len(lengths) // 2] if lengths else None,
+            "max_chars": lengths[-1] if lengths else None,
+            "scopes": dict(Counter(r.get("question_scope") for r in answered.values())),
+            "truncated": [cid for cid, c in run["cases"].items() if (c.get("rag") or {}).get("truncated")],
+        },
     }
+
+
+def final_bar(run: dict) -> dict:
+    """Check the summary against FINAL_BAR. A row with no data (e.g. --only rag skips
+    routing, or every grade errored) is 'not measured', which is not a pass."""
+    s = run["summary"]
+    rows = []
+    for label, stat, op, target in FINAL_BAR:
+        if stat == "routing":
+            value = s.get("routing_accuracy")
+        elif stat == "latency_p95":
+            value = (s.get("latency_s") or {}).get("p95")
+        elif stat == "pipeline_errors":
+            value = len(s.get("pipeline_errors") or [])
+        else:
+            value = (s["metrics"].get(label) or {}).get(stat)
+        ok = None if value is None else (value >= target if op == ">=" else value <= target)
+        ungraded = (s["metrics"].get(label) or {}).get("errors", 0)
+        rows.append({"criterion": label, "value": value, "target": f"{op} {target}", "passed": ok,
+                     "ungraded": ungraded})
+    measured = [r for r in rows if r["passed"] is not None]
+    verdict = ("PASS" if measured and all(r["passed"] for r in measured) and len(measured) == len(rows)
+               else "FAIL" if any(r["passed"] is False for r in rows) else "INCOMPLETE")
+    return {"verdict": verdict, "rows": rows}
 
 
 def write_summary_md(run: dict, run_dir: Path) -> str:
@@ -582,6 +729,18 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
              f"- judge: {run['config']['judge']['primary']}"
              f"{' (strict)' if run['config']['judge']['strict'] else ''} — usage: {s['judge_usage'] or '-'}",
              f"- models: {run['config']['models']}", ""]
+    bar = s.get("final_bar")
+    if bar:
+        lines += [f"## Final bar: **{bar['verdict']}**", "",
+                  "| Criterion | Value | Target | |", "|---|---|---|---|"]
+        for r in bar["rows"]:
+            v = r["value"]
+            shown = "not measured" if v is None else (f"{v:.2f}" if isinstance(v, float) else str(v))
+            mark = "–" if r["passed"] is None else ("✅" if r["passed"] else "❌")
+            note = f" ({r['ungraded']} ungraded)" if r["ungraded"] else ""
+            lines.append(f"| {r['criterion']} | {shown}{note} | {r['target']} | {mark} |")
+        lines += ["", "PASS = every criterion measured and met. Pass on two runs in a row before calling "
+                      "the system final. `--only rag` leaves routing unmeasured (INCOMPLETE).", ""]
     if s["routing_accuracy"] is not None:
         r = run["routing"]
         lines += [f"## Routing accuracy: {s['routing_accuracy']:.0%}  {r['per_route']}", ""]
@@ -599,6 +758,10 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
                       f"latency p50 {lat['p50']}s, p95 {lat['p95']}s, max {lat['max']}s"]
         if s["pipeline_errors"]:
             lines.append(f"Pipeline errors: {s['pipeline_errors']}")
+        a = s.get("answers") or {}
+        if a.get("median_chars") is not None:
+            lines.append(f"Answers (answerable): median {a['median_chars']} chars, max {a['max_chars']} · "
+                         f"scopes {a['scopes']} · cut off by output limit: {a['truncated'] or 'none'}")
         lines += ["", "## Failing questions", ""]
         for cid, c in run["cases"].items():
             ms = c.get("metrics") or {}
@@ -646,7 +809,7 @@ def main() -> None:
     if args.resume:
         run_dir = RUNS_DIR / args.resume
         run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
-        if run["config"]["testset_hash"] != _file_hash(GOLDENS_FILE, UNANSWERABLE_FILE, ROUTING_FILE):
+        if run["config"]["testset_hash"] != _file_hash(*TESTSET_FILES):
             sys.exit("The test set changed since this run started; start a new run instead of resuming.")
         args.strict_judge = run["config"]["judge"]["strict"]
         print(f"Resuming run {args.resume}")
@@ -662,6 +825,8 @@ def main() -> None:
         judge_sanity_check(args.strict_judge)
 
     session_id = ensure_session(run)
+    multi_session_id = (ensure_multi_session(run)
+                        if any(c["type"].startswith("multidoc") for c in rag_cases) else None)
     try:
         # ── 1. Routing ────────────────────────────────────────────────────────
         if args.only != "rag" and not run.get("routing"):
@@ -683,7 +848,8 @@ def main() -> None:
                 if stored.get("rag"):
                     continue
                 try:
-                    stored["rag"] = ask_rag(graph, session_id, case)
+                    sid = multi_session_id if case["type"].startswith("multidoc") else session_id
+                    stored["rag"] = ask_rag(graph, sid, case)
                     stored.pop("rag_error", None)
                     print(f"  {case['id']} route={stored['rag']['route']:<13} {stored['rag']['latency_s']:5.1f}s  "
                           f"{len(stored['rag']['retrieval_context'])} chunks  {case['input'][:60]}")
@@ -699,6 +865,8 @@ def main() -> None:
                 if not stored.get("rag"):
                     continue
                 stored.setdefault("metrics", {})
+                if case.get("expected_source"):
+                    stored["metrics"]["Source Match"] = source_match({**case, "rag": stored["rag"]})
                 for name, metric in build_metrics(case["type"], args.strict_judge).items():
                     done = stored["metrics"].get(name)
                     if done and not done["error"]:
@@ -718,9 +886,12 @@ def main() -> None:
     finally:
         if not args.keep_session:
             delete_session(session_id)
+            if multi_session_id:
+                delete_session(multi_session_id)
 
     run["finished_at"] = datetime.now().isoformat(timespec="seconds")
     run["summary"] = summarize(run)
+    run["summary"]["final_bar"] = final_bar(run)
     save_run(run, run_dir)
     print("\n" + write_summary_md(run, run_dir))
     print(f"Full results: {run_dir / 'run.json'}")

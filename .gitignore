@@ -250,3 +250,6 @@ logs/
 
 # evaluation runs: keep run.json/summary.md, ignore the per-run LangGraph checkpoints
 evals/runs/**/checkpoints.db*
+
+# downloaded evaluation documents (multi-document test session)
+evals/fixtures/
