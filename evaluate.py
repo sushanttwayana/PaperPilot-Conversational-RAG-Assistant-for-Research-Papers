@@ -20,11 +20,11 @@ What it measures
 summary.md opens with the FINAL_BAR check: PASS only if every criterion is measured and met.
 
 Judge
-    The "judge" tier in backend/llm_config.py (nemotron-3-super-120b, then
-    nemotron-3-ultra-550b → llama-4-scout → qwen3.5-397b). The model that judged every
-    metric is recorded, and the summary reports judge usage. --strict-judge uses the
-    primary only (waits out rate limits instead of switching), for runs you want to
-    compare exactly.
+    The "judge" tier in backend/llm_config.py: ONE model for every metric of a run
+    (since 23 Dec 2026 Kimi K2.5 on Amazon Bedrock, Flex tier), no fallbacks — runs graded
+    by a mix of judges are not comparable. The model that judged every metric is
+    recorded, and the summary reports judge usage and the run's Bedrock cost.
+    (Before: nemotron-3-super-120b on FreeLLM with three free-tier fallbacks.)
 
 Usage
     python evaluate.py                       # full run (routing + RAG)
@@ -33,6 +33,9 @@ Usage
     python evaluate.py --limit 3             # smoke test on the first 3 questions of each set
     python evaluate.py --resume <run-id>     # continue an interrupted run
     python evaluate.py --strict-judge        # never fall back from the primary judge
+    python evaluate.py --regrade <run-id>    # re-grade a run's stored answers with today's judge
+                                             # (no new answers; makes old runs comparable)
+    python evaluate.py --compare <run-id>    # add a paired before/after table + regression gate
 
 Each run writes evals/runs/<run-id>/run.json (everything, incl. per-metric reasons and
 judge models) and summary.md, so runs can be compared and resumed.
@@ -83,6 +86,7 @@ from langchain_core.messages import HumanMessage  # noqa: E402
 
 from backend.llm_config import (  # noqa: E402
     EMBEDDING_MODEL,
+    SPEND_TRACKER,
     TRUNCATION_NOTE,
     describe,
     get_embeddings,
@@ -189,7 +193,8 @@ class FallbackJudge(DeepEvalBaseLLM):
 
     def get_model_name(self) -> str:
         primary = self._models[0][0]
-        return primary if self.strict else f"{primary} (+{len(self._models) - 1} fallbacks)"
+        extra = len(self._models) - 1
+        return primary if self.strict or not extra else f"{primary} (+{extra} fallbacks)"
 
     def generate(self, prompt: str, schema=None):
         waits = self.STRICT_WAIT if self.strict else self.CHAIN_ROUNDS_WAIT
@@ -585,6 +590,14 @@ def source_match(case: dict) -> dict:
             "judge": {}, "error": None}
 
 
+# Faithfulness asks "is every claim supported by the retrieved context?". With nothing
+# retrieved there is nothing to check against: the judge returned 0.00 with the reason
+# "no contradictions, perfect faithfulness" (phase 3, f01/f03). Such a result is not
+# graded and is left out of the averages; Correctness still scores the answer.
+NOT_APPLICABLE = {"score": None, "passed": None, "judge": {}, "error": None, "not_applicable": True,
+                  "reason": "not applicable: nothing was retrieved, so there is no context to check against"}
+
+
 def score_metric(case: dict, name: str, metric) -> dict:
     tc = LLMTestCase(
         input=judge_input(case),
@@ -656,6 +669,8 @@ def summarize(run: dict) -> dict:
         for name, r in (case.get("metrics") or {}).items():
             key = f"{case['type']} · {name}"
             m = metrics.setdefault(key, {"scores": [], "passed": 0, "errors": 0})
+            if r.get("not_applicable"):
+                continue
             if r["error"]:
                 m["errors"] += 1
             else:
@@ -728,7 +743,13 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
              f"- commit `{run['config']['git_commit']}`, test set `{run['config']['testset_hash']}`",
              f"- judge: {run['config']['judge']['primary']}"
              f"{' (strict)' if run['config']['judge']['strict'] else ''} — usage: {s['judge_usage'] or '-'}",
-             f"- models: {run['config']['models']}", ""]
+             f"- models: {run['config']['models']}"]
+    if run.get("cost_usd") is not None:
+        lines.append(f"- Bedrock cost of this run (estimate): ${run['cost_usd']:.4f}")
+    if run["config"].get("regraded_from"):
+        lines.append(f"- answers re-used from run `{run['config']['regraded_from']}` "
+                     f"(commit `{run['config'].get('answers_commit')}`); only the grading is new")
+    lines.append("")
     bar = s.get("final_bar")
     if bar:
         lines += [f"## Final bar: **{bar['verdict']}**", "",
@@ -765,16 +786,91 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
         lines += ["", "## Failing questions", ""]
         for cid, c in run["cases"].items():
             ms = c.get("metrics") or {}
-            failed = [f"{n} {r['score']:.2f}" for n, r in ms.items() if not r["error"] and not r["passed"]]
+            failed = [f"{n} {r['score']:.2f}" for n, r in ms.items()
+                      if not r["error"] and not r.get("not_applicable") and not r["passed"]]
             ungraded = [n for n, r in ms.items() if r["error"]]  # judge unavailable — not a failure
             if failed or ungraded:
                 lines.append(f"- **{cid}** ({c['type']}, route `{(c.get('rag') or {}).get('route')}`) {c['input']}"
                              + (f"\n  - failed: {', '.join(failed)}" if failed else "")
                              + (f"\n  - not graded (judge error, rerun with --resume): {', '.join(ungraded)}"
                                 if ungraded else ""))
+    if run.get("comparison"):
+        lines += ["", *comparison_lines(run["comparison"])]
     text = "\n".join(lines) + "\n"
     (run_dir / "summary.md").write_text(text, encoding="utf-8")
     return text
+
+
+# Regression gate: a change is only an improvement if no tracked metric gets worse by more
+# than the run-to-run noise. With ~21 questions one question moves a mean by ~0.05.
+REGRESSION_TOLERANCE = 0.05
+
+
+def compare_runs(run: dict, base: dict) -> dict:
+    """Paired comparison: per metric, the mean over the questions graded in BOTH runs."""
+    def scores(r):
+        out = {}
+        for cid, c in r["cases"].items():
+            for name, m in (c.get("metrics") or {}).items():
+                if not m.get("error") and not m.get("not_applicable") and m.get("score") is not None:
+                    out.setdefault(f"{c['type']} · {name}", {})[cid] = m["score"]
+        return out
+    new, old = scores(run), scores(base)
+    rows = []
+    for key in sorted(set(new) | set(old)):
+        common = sorted(set(new.get(key, {})) & set(old.get(key, {})))
+        if not common:
+            continue
+        b = statistics.mean(old[key][c] for c in common)
+        a = statistics.mean(new[key][c] for c in common)
+        up = sum(new[key][c] > old[key][c] + 0.005 for c in common)
+        down = sum(new[key][c] < old[key][c] - 0.005 for c in common)
+        rows.append({"metric": key, "n": len(common), "before": round(b, 3), "after": round(a, 3),
+                     "delta": round(a - b, 3), "up": up, "down": down,
+                     "regressed": round(a - b, 3) < -REGRESSION_TOLERANCE})
+    lat_b = (base.get("summary") or {}).get("latency_s") or {}
+    lat_a = (run.get("summary") or {}).get("latency_s") or {}
+    same_answers = run["config"].get("regraded_from") == base["run_id"]
+    return {"base_run": base["run_id"], "rows": rows, "same_answers": same_answers,
+            "routing": [(base.get("routing") or {}).get("accuracy"), (run.get("routing") or {}).get("accuracy")],
+            "latency_p95": [lat_b.get("p95"), lat_a.get("p95")],
+            "regressions": [r["metric"] for r in rows if r["regressed"]]}
+
+
+def comparison_lines(cmp: dict) -> list[str]:
+    lines = [f"## Change vs run `{cmp['base_run']}` (paired: same questions in both runs)", "",
+             "| Metric | n | Before | After | Δ | ↑ | ↓ | |", "|---|---|---|---|---|---|---|---|"]
+    if cmp.get("same_answers"):
+        lines[1:1] = ["", "Same answers, graded again: every difference below comes from the judge, "
+                          "not from the chatbot (judge calibration, not a regression).", ""]
+    for r in cmp["rows"]:
+        mark = "⚠️ regression" if r["regressed"] else ("✅" if r["delta"] > REGRESSION_TOLERANCE else "")
+        lines.append(f"| {r['metric']} | {r['n']} | {r['before']:.2f} | {r['after']:.2f} | "
+                     f"{r['delta']:+.2f} | {r['up']} | {r['down']} | {mark} |")
+    rb, ra = cmp["routing"]
+    lb, la = cmp["latency_p95"]
+    lines += ["", f"Routing accuracy {rb} → {ra} · latency p95 {lb}s → {la}s", "",
+              f"**Regression gate: {'FAIL — ' + ', '.join(cmp['regressions']) if cmp['regressions'] else 'PASS'}** "
+              f"(a metric dropping by more than {REGRESSION_TOLERANCE} counts as a regression)"]
+    return lines
+
+
+def regrade_run(source_id: str, args) -> dict:
+    """A new run holding another run's answers (and routing), with no grades yet."""
+    source = json.loads((RUNS_DIR / source_id / "run.json").read_text(encoding="utf-8"))
+    run = new_run(args)
+    run["config"]["regraded_from"] = source_id
+    run["config"]["answers_commit"] = source["config"].get("git_commit")
+    run["config"]["testset_hash"] = source["config"]["testset_hash"]
+    run["session_id"] = source["session_id"]
+    run["routing"] = source.get("routing")
+    for cid, c in source["cases"].items():
+        if c.get("rag"):
+            run["cases"][cid] = {k: c[k] for k in ("type", "input", "expected_output", "rag") if k in c}
+            for k in ("turns", "expected_source"):
+                if k in c:
+                    run["cases"][cid][k] = c[k]
+    return run
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -793,6 +889,10 @@ def main() -> None:
     p.add_argument("--concurrency", type=int, default=2, help="metrics graded in parallel (default 2)")
     p.add_argument("--keep-session", action="store_true", help="do not delete the run's Qdrant collection")
     p.add_argument("--skip-sanity-check", action="store_true")
+    p.add_argument("--regrade", metavar="RUN_ID",
+                   help="new run that re-grades RUN_ID's stored answers with the current judge")
+    p.add_argument("--compare", metavar="RUN_ID",
+                   help="compare this run with RUN_ID (paired) and apply the regression gate")
     args = p.parse_args()
 
     # Console shows progress; every LLM call still goes to logs/papeer.log.
@@ -806,12 +906,25 @@ def main() -> None:
 
     rag_cases = load_rag_cases(args.limit, args.allow_unreviewed) if args.only != "routing" else []
 
-    if args.resume:
+    if args.regrade:
+        run = regrade_run(args.regrade, args)
+        run_dir = RUNS_DIR / run["run_id"]
+        run_dir.mkdir(parents=True, exist_ok=True)
+        # Grade exactly the questions the source run answered, as it stored them.
+        by_id = {c["id"]: c for c in rag_cases}
+        rag_cases = [{**by_id.get(cid, {}), **c, "id": cid} for cid, c in run["cases"].items()]
+        if args.compare is None:
+            args.compare = args.regrade
+        print(f"Run {run['run_id']} → {run_dir}  (re-grading the answers of {args.regrade})")
+    elif args.resume:
         run_dir = RUNS_DIR / args.resume
         run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         if run["config"]["testset_hash"] != _file_hash(*TESTSET_FILES):
             sys.exit("The test set changed since this run started; start a new run instead of resuming.")
         args.strict_judge = run["config"]["judge"]["strict"]
+        if run["config"].get("regraded_from"):
+            rag_cases = [{"id": cid, **c} for cid, c in run["cases"].items()]
+        args.compare = args.compare or run.get("compare_to")
         print(f"Resuming run {args.resume}")
     else:
         run = new_run(args)
@@ -821,12 +934,20 @@ def main() -> None:
     print(f"Judge: {FallbackJudge(args.strict_judge).get_model_name()}"
           f"{'  [strict]' if args.strict_judge else ''}")
 
+    if args.compare:
+        run["compare_to"] = args.compare
+    cost_before = run.get("cost_usd") or 0.0  # a resumed run adds to what it already spent
+
     if not args.skip_sanity_check:
         judge_sanity_check(args.strict_judge)
 
-    session_id = ensure_session(run)
+    # Re-grading needs no pipeline: skip uploading the documents to Qdrant.
+    needs_pipeline = ((args.only != "rag" and not run.get("routing"))
+                      or any(not (run["cases"].get(c["id"]) or {}).get("rag") for c in rag_cases))
+    session_id = ensure_session(run) if needs_pipeline else run["session_id"]
     multi_session_id = (ensure_multi_session(run)
-                        if any(c["type"].startswith("multidoc") for c in rag_cases) else None)
+                        if needs_pipeline and any(c["type"].startswith("multidoc") for c in rag_cases)
+                        else None)
     try:
         # ── 1. Routing ────────────────────────────────────────────────────────
         if args.only != "rag" and not run.get("routing"):
@@ -871,6 +992,9 @@ def main() -> None:
                     done = stored["metrics"].get(name)
                     if done and not done["error"]:
                         continue
+                    if name == "Faithfulness" and not stored["rag"]["retrieval_context"]:
+                        stored["metrics"][name] = dict(NOT_APPLICABLE)
+                        continue
                     jobs.append((case["id"], {**case, "rag": stored["rag"]}, name, metric))
             print(f"\n── Grading {len(jobs)} metric results (concurrency {args.concurrency}) ──")
             with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
@@ -884,14 +1008,18 @@ def main() -> None:
                               else f"{r['score']:.2f} {'✓' if r['passed'] else '✗'}")
                     print(f"  [{i}/{len(jobs)}] {cid} {name:<21} {status}  judge={list(r['judge'])}")
     finally:
-        if not args.keep_session:
+        if not args.keep_session and needs_pipeline:
             delete_session(session_id)
             if multi_session_id:
                 delete_session(multi_session_id)
 
     run["finished_at"] = datetime.now().isoformat(timespec="seconds")
+    run["cost_usd"] = round(cost_before + SPEND_TRACKER.session_usd, 4)
     run["summary"] = summarize(run)
     run["summary"]["final_bar"] = final_bar(run)
+    if args.compare:
+        base = json.loads((RUNS_DIR / args.compare / "run.json").read_text(encoding="utf-8"))
+        run["comparison"] = compare_runs(run, base)
     save_run(run, run_dir)
     print("\n" + write_summary_md(run, run_dir))
     print(f"Full results: {run_dir / 'run.json'}")

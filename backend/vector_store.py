@@ -33,11 +33,20 @@ embeddings = CacheBackedEmbeddings.from_bytes_store(
     key_encoder="blake2b",
 )
 
-qdrant_client = QdrantClient(
-    url=os.environ["QDRANT_URL"],
-    api_key=os.environ["QDRANT_API_KEY"],
-    timeout=120,
-)
+# QDRANT_LOCATION=":memory:" (or a folder path) runs Qdrant inside this process instead of
+# Qdrant Cloud: exact search, nothing kept after exit unless a path is given. Meant for
+# evaluation runs when the cloud cluster is unreachable (the free cluster resets every
+# connection when suspended for inactivity). The app keeps using QDRANT_URL.
+_QDRANT_LOCATION = os.getenv("QDRANT_LOCATION")
+if _QDRANT_LOCATION:
+    qdrant_client = (QdrantClient(location=":memory:") if _QDRANT_LOCATION == ":memory:"
+                     else QdrantClient(path=_QDRANT_LOCATION))
+else:
+    qdrant_client = QdrantClient(
+        url=os.environ["QDRANT_URL"],
+        api_key=os.environ["QDRANT_API_KEY"],
+        timeout=120,
+    )
 
 
 # ── Collection ───────────────────────────────────────────────────────────────

@@ -287,14 +287,42 @@ def retrieve_from_vectorstore(
     ]
 
 
+# A question about what an uploaded document says ("does the Transformer paper report…",
+# "according to the report…") can only be answered from that document. In the 12 Dec
+# evaluation (m05) the paper had no star count, the query rewrite turned "does the paper
+# report" into "how many stars does the repository have", the agent searched the web and
+# answered "7 stars" from an unrelated GitHub copy. So web search is refused for such
+# questions, unless they ask about something current ("latest", "still", "today"...),
+# which is what web search is for.
+_DOC_SCOPED = re.compile(
+    r"\b(?:according to|in|from|does|do|did|is|are|was|were)\s+(?:the|this|that|these|those|my|our|"
+    r"uploaded)\s+(?:[\w-]+\s+){0,3}?(?:papers?|reports?|documents?|articles?|stud(?:y|ies)|pdfs?)\b",
+    re.I)
+_TIME_SENSITIVE = re.compile(
+    r"\b(?:latest|today|now|currently|current|recent(?:ly)?|still|superseded|since|newer|"
+    r"this (?:year|month|week)|20\d\d)\b", re.I)
+
+
+def is_document_scoped(question: str) -> bool:
+    return bool(_DOC_SCOPED.search(question)) and not _TIME_SENSITIVE.search(question)
+
+
 @tool(args_schema=WebSearchInput)
 def web_search(
     optimized_query: str,
     max_results: int,
     current_docs: Annotated[list, InjectedState("retrieved_docs")],
+    user_question: Annotated[str | None, InjectedState("user_question")],
     tool_call_id: Annotated[str, InjectedToolCallId],
 ) -> list:
     """Search the web for current or supplementary information using Tavily."""
+    if user_question and is_document_scoped(user_question):
+        logger.info("TOOL      web_search refused: the question asks what an uploaded document says")
+        return [ToolMessage(
+            content=("Not searched: the question asks what the uploaded document says, and web pages "
+                     "cannot answer that. Use retrieve_from_vectorstore; if the document does not "
+                     "contain the answer, reply DONE."),
+            tool_call_id=tool_call_id)]
     client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
     results = client.search(optimized_query, max_results=max_results)
     if not results.get("results"):
@@ -592,13 +620,29 @@ Question: {question}"""
 # "2-6 sentences" rule fixed padding but made broad answers drop facts (Correctness
 # 0.89 → 0.72, judge: "correct but omits key facts"). Broad answers must be complete —
 # complete means every point *the sources* give, never outside knowledge.
+# 23 Dec 2026, from the single-judge (Kimi K2.5) re-grade of phase 3: broad answers were
+# already LONGER than the expected answers yet missed their central points, because
+# they gave bullets to loosely related facts from 8-10 chunks (g25, g03, g01); specific
+# answers (77-170 chars) dropped the qualifiers that make a fact complete: which model
+# variant, date, baseline, conditions (m01, m03, g04). Previous rules, kept for reference:
+#   "specific": "Answer in 1-3 sentences: the direct answer first, then only the detail that supports it.",
+#   "broad": ("This question asks for several points. Start with a one-sentence direct answer, then a "
+#             "bulleted list that covers every distinct point in the sources that answers the question "
+#             "(usually 4-10 bullets), one fact per bullet, each bullet one or two sentences with its "
+#             "citation. Include supporting specifics the sources give (names, numbers, short quotes)."),
 ANSWER_LENGTH_RULE = {
-    "specific": "Answer in 1-3 sentences: the direct answer first, then only the detail that supports it.",
+    "specific": (
+        "Answer in 2-4 sentences: the direct answer first, then the qualifiers the sources give "
+        "that make it complete and precise — which version, model or variant it applies to, the "
+        "date, the units, the conditions, and what it is compared with (e.g. a previous record)."
+    ),
     "broad": (
-        "This question asks for several points. Start with a one-sentence direct answer, then a "
-        "bulleted list that covers every distinct point in the sources that answers the question "
-        "(usually 4-10 bullets), one fact per bullet, each bullet one or two sentences with its "
-        "citation. Include supporting specifics the sources give (names, numbers, short quotes)."
+        "This question asks for several points. Start with a one-sentence direct answer that names "
+        "the central point. Then give a bulleted list of the distinct points in the sources that "
+        "answer THIS question (usually 3-8 bullets), most important first, one fact per bullet, "
+        "each bullet one or two sentences with its citation and the specifics the sources give "
+        "(names, numbers, dates, short quotes). Leave out facts from the sources that are only "
+        "loosely related to the question, even if they are interesting."
     ),
 }
 
@@ -660,10 +704,20 @@ def generate_answer_node(state: RAGState) -> dict:
 
     if route == "retrieve":
         if state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
+            # Say plainly that the documents don't contain it: two searches and two relevancy
+            # checks found nothing. The single-judge re-grade of phase 3 (Kimi K2.5) scored the
+            # old hedged wording ("I couldn't find… the papers may not cover this") 0.6-0.7 on
+            # Abstention, and "The uploaded document does not mention…" 0.8.
+            # answer = (
+            #     f"I couldn't find the answer to \"{query}\" in the uploaded papers, even after "
+            #     "searching again with a reworded query, so I won't guess. The papers may not cover "
+            #     "this. Try rephrasing the question, or upload a paper that covers it."
+            # )
             answer = (
-                f"I couldn't find the answer to \"{query}\" in the uploaded papers, even after "
-                "searching again with a reworded query, so I won't guess. The papers may not cover "
-                "this. Try rephrasing the question, or upload a paper that covers it."
+                f"The uploaded document does not contain this information: I searched it twice "
+                f"(the second time with a reworded query) for \"{query}\" and found nothing that "
+                "answers it, so I won't guess or estimate. If you have a document that covers "
+                "this, upload it and ask again."
             )
         else:
             docs = state.get("retrieved_docs") or []
