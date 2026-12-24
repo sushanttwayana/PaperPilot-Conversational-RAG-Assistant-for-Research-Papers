@@ -31,6 +31,7 @@ Usage
     python evaluate.py --generate-goldens    # (re)create evals/goldens.json, then stop for review
     python evaluate.py --only routing        # router accuracy only (~20 cheap calls)
     python evaluate.py --limit 3             # smoke test on the first 3 questions of each set
+    python evaluate.py --ids r17,u06,g25     # only these questions (targeted check; final bar = PARTIAL)
     python evaluate.py --resume <run-id>     # continue an interrupted run
     python evaluate.py --strict-judge        # never fall back from the primary judge
     python evaluate.py --regrade <run-id>    # re-grade a run's stored answers with today's judge
@@ -418,7 +419,7 @@ def generate_goldens(strict: bool) -> None:
           "then set \"reviewed\": true on each.")
 
 
-def load_rag_cases(limit: int | None, allow_unreviewed: bool) -> list[dict]:
+def load_rag_cases(limit: int | None, allow_unreviewed: bool, ids: set[str] | None = None) -> list[dict]:
     if not GOLDENS_FILE.exists():
         sys.exit(f"{GOLDENS_FILE} not found — run: python evaluate.py --generate-goldens")
     goldens = json.loads(GOLDENS_FILE.read_text(encoding="utf-8"))["cases"]
@@ -431,7 +432,22 @@ def load_rag_cases(limit: int | None, allow_unreviewed: bool) -> list[dict]:
     cases = ([{**g, "type": "answerable"} for g in goldens[:limit]]
              + [{**u, "type": "unanswerable"} for u in unanswerable[:limit]]
              + conversation[:limit])
+    if ids is not None:
+        cases = [c for c in cases if c["id"] in ids]
     return cases
+
+
+def parse_ids(raw: str | None) -> set[str] | None:
+    """--ids g25,u06,r17 → the set of question ids; exits on an id the test set does not have."""
+    if not raw:
+        return None
+    ids = {i.strip() for i in raw.split(",") if i.strip()}
+    known = {c["id"] for f in (GOLDENS_FILE, UNANSWERABLE_FILE, CONVERSATION_FILE, ROUTING_FILE)
+             if f.exists() for c in json.loads(f.read_text(encoding="utf-8"))["cases"]}
+    unknown = sorted(ids - known)
+    if unknown:
+        sys.exit(f"Unknown question ids: {', '.join(unknown)}")
+    return ids
 
 
 def _file_hash(*paths: Path) -> str:
@@ -487,10 +503,12 @@ def delete_session(session_id: str) -> None:
               f"delete it manually if it is still there.")
 
 
-def run_routing(session_id: str, limit: int | None) -> dict:
+def run_routing(session_id: str, limit: int | None, ids: set[str] | None = None) -> dict:
     from backend.rag_graph import router_node
 
     cases = json.loads(ROUTING_FILE.read_text(encoding="utf-8"))["cases"][:limit]
+    if ids is not None:
+        cases = [c for c in cases if c["id"] in ids]
     results = []
     for c in cases:
         try:
@@ -646,6 +664,7 @@ def new_run(args) -> dict:
             "metric_threshold": METRIC_THRESHOLD,
             "testset_hash": _file_hash(*TESTSET_FILES),
             "limit": args.limit,
+            "ids": sorted(args.ids) if args.ids else None,
         },
         "routing": None,
         "cases": {},
@@ -734,6 +753,8 @@ def final_bar(run: dict) -> dict:
     measured = [r for r in rows if r["passed"] is not None]
     verdict = ("PASS" if measured and all(r["passed"] for r in measured) and len(measured) == len(rows)
                else "FAIL" if any(r["passed"] is False for r in rows) else "INCOMPLETE")
+    if run["config"].get("ids") or run["config"].get("limit"):
+        verdict = "PARTIAL"  # a subset of questions is a targeted check, never a final-bar result
     return {"verdict": verdict, "rows": rows}
 
 
@@ -831,8 +852,14 @@ def compare_runs(run: dict, base: dict) -> dict:
     lat_b = (base.get("summary") or {}).get("latency_s") or {}
     lat_a = (run.get("summary") or {}).get("latency_s") or {}
     same_answers = run["config"].get("regraded_from") == base["run_id"]
+    # Routing, paired too: accuracy over the routing questions both runs answered.
+    rt_b = {c["id"]: c["correct"] for c in (base.get("routing") or {}).get("cases", [])}
+    rt_a = {c["id"]: c["correct"] for c in (run.get("routing") or {}).get("cases", [])}
+    rt_common = sorted(set(rt_b) & set(rt_a))
+    routing = ([round(sum(rt_b[i] for i in rt_common) / len(rt_common), 3),
+                round(sum(rt_a[i] for i in rt_common) / len(rt_common), 3)] if rt_common else [None, None])
     return {"base_run": base["run_id"], "rows": rows, "same_answers": same_answers,
-            "routing": [(base.get("routing") or {}).get("accuracy"), (run.get("routing") or {}).get("accuracy")],
+            "routing": routing, "routing_n": len(rt_common),
             "latency_p95": [lat_b.get("p95"), lat_a.get("p95")],
             "regressions": [r["metric"] for r in rows if r["regressed"]]}
 
@@ -849,7 +876,7 @@ def comparison_lines(cmp: dict) -> list[str]:
                      f"{r['delta']:+.2f} | {r['up']} | {r['down']} | {mark} |")
     rb, ra = cmp["routing"]
     lb, la = cmp["latency_p95"]
-    lines += ["", f"Routing accuracy {rb} → {ra} · latency p95 {lb}s → {la}s", "",
+    lines += ["", f"Routing accuracy {rb} → {ra} (n={cmp.get('routing_n', '?')}) · latency p95 {f'{lb}s' if lb is not None else '–'} → {f'{la}s' if la is not None else '–'}", "",
               f"**Regression gate: {'FAIL — ' + ', '.join(cmp['regressions']) if cmp['regressions'] else 'PASS'}** "
               f"(a metric dropping by more than {REGRESSION_TOLERANCE} counts as a regression)"]
     return lines
@@ -882,6 +909,9 @@ def main() -> None:
     p.add_argument("--generate-goldens", action="store_true", help="(re)create evals/goldens.json and stop")
     p.add_argument("--only", choices=["routing", "rag"], help="run only one part")
     p.add_argument("--limit", type=int, help="only the first N questions of each set (smoke test)")
+    p.add_argument("--ids", metavar="ID,ID,…",
+                   help="only these questions, e.g. r17,u06,g25 (routing r*, answerable g*, "
+                        "unanswerable u*, multi-doc m*, follow-up f*)")
     p.add_argument("--resume", metavar="RUN_ID", help="continue an interrupted run")
     p.add_argument("--strict-judge", action="store_true",
                    help="use only the primary judge model; wait out rate limits instead of falling back")
@@ -904,7 +934,15 @@ def main() -> None:
         generate_goldens(args.strict_judge)
         return
 
-    rag_cases = load_rag_cases(args.limit, args.allow_unreviewed) if args.only != "routing" else []
+    if args.resume and not args.ids:  # a resumed --ids run keeps its subset
+        stored = json.loads((RUNS_DIR / args.resume / "run.json").read_text(encoding="utf-8"))
+        args.ids = ",".join(stored["config"].get("ids") or []) or None
+    args.ids = parse_ids(args.ids)
+    if args.ids is not None and args.only is None:
+        has_routing = any(i.startswith("r") for i in args.ids)
+        has_rag = any(not i.startswith("r") for i in args.ids)
+        args.only = "routing" if not has_rag else "rag" if not has_routing else None
+    rag_cases = load_rag_cases(args.limit, args.allow_unreviewed, args.ids) if args.only != "routing" else []
 
     if args.regrade:
         run = regrade_run(args.regrade, args)
@@ -952,7 +990,7 @@ def main() -> None:
         # ── 1. Routing ────────────────────────────────────────────────────────
         if args.only != "rag" and not run.get("routing"):
             print("\n── Routing ──")
-            run["routing"] = run_routing(session_id, args.limit)
+            run["routing"] = run_routing(session_id, args.limit, args.ids)
             save_run(run, run_dir)
             print(f"Routing accuracy: {run['routing']['accuracy']:.0%}  {run['routing']['per_route']}")
 

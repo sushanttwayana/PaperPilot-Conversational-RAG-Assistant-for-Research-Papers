@@ -1,0 +1,339 @@
+{
+  "run_id": "20261224-223143",
+  "session_id": "eval_20261224-223143",
+  "started_at": "2026-12-24T22:31:43",
+  "config": {
+    "git_commit": "f3717a4-dirty",
+    "models": {
+      "router": "bedrock:openai.gpt-oss-20b → fallbacks ['bedrock:openai.gpt-oss-120b']",
+      "fast": "ollama:qwen3:8b → fallbacks ['bedrock:openai.gpt-oss-20b']",
+      "generator": "bedrock:openai.gpt-oss-120b → fallbacks ['bedrock:openai.gpt-oss-20b']",
+      "judge": "bedrock:moonshotai.kimi-k2.5 [flex]"
+    },
+    "judge": {
+      "primary": "moonshotai.kimi-k2.5",
+      "fallbacks": [],
+      "strict": false
+    },
+    "embedding_model": "gemini-embedding-001",
+    "reranker": {
+      "enabled": true,
+      "model": "jinaai/jina-reranker-v1-turbo-en",
+      "candidates": 20
+    },
+    "metric_threshold": 0.7,
+    "testset_hash": "bfba9152bcd3",
+    "limit": null,
+    "ids": [
+      "r01",
+      "r02",
+      "r03",
+      "r04",
+      "r05",
+      "r06",
+      "r07",
+      "r08",
+      "r09",
+      "r10",
+      "r11",
+      "r12",
+      "r13",
+      "r14",
+      "r15",
+      "r16",
+      "r17",
+      "r18",
+      "r19",
+      "r20"
+    ]
+  },
+  "routing": {
+    "accuracy": 1.0,
+    "per_route": {
+      "retrieve": "11/11",
+      "direct_answer": "5/5",
+      "verify_claim": "4/4"
+    },
+    "cases": [
+      {
+        "id": "r01",
+        "query": "Why did the project change its name from Clawdbot?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r02",
+        "query": "What security risks does the report highlight about how credentials are stored?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r03",
+        "query": "Which messaging channels does the agent support?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r04",
+        "query": "What hardware do I need to run it locally?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r05",
+        "query": "Who created Moltbot?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r06",
+        "query": "What did long-term users say about the tool?",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r07",
+        "query": "Summarize the key takeaways of the report.",
+        "expected_route": "retrieve",
+        "kind": "paper",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r08",
+        "query": "Who is the current prime minister of Nepal?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r09",
+        "query": "What is the price of Bitcoin today?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r10",
+        "query": "What's the weather in Kathmandu right now?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r11",
+        "query": "How many GitHub stars does OpenClaw have today?",
+        "expected_route": "retrieve",
+        "kind": "live",
+        "got": "retrieve",
+        "correct": true
+      },
+      {
+        "id": "r12",
+        "query": "What is softmax?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r13",
+        "query": "Explain how backpropagation works.",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r14",
+        "query": "What is the difference between TCP and UDP?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r15",
+        "query": "What is the time complexity of binary search?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r16",
+        "query": "What is gradient descent?",
+        "expected_route": "direct_answer",
+        "kind": "general",
+        "got": "direct_answer",
+        "correct": true
+      },
+      {
+        "id": "r17",
+        "query": "Is it still true that BERT is state of the art on the GLUE benchmark?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      },
+      {
+        "id": "r18",
+        "query": "Has the finding that BERT is SOTA on GLUE been superseded?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      },
+      {
+        "id": "r19",
+        "query": "Is the claim that transformer attention needs quadratic memory still accurate, or has newer research changed that?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      },
+      {
+        "id": "r20",
+        "query": "The report says Moltbot is one of the fastest-growing open-source AI projects. Is that claim still accurate today?",
+        "expected_route": "verify_claim",
+        "kind": "claim",
+        "got": "verify_claim",
+        "correct": true
+      }
+    ]
+  },
+  "cases": {},
+  "compare_to": "20261223-234150",
+  "finished_at": "2026-12-24T22:32:15",
+  "cost_usd": 0.0015,
+  "summary": {
+    "metrics": {},
+    "routing_accuracy": 1.0,
+    "routes_taken_by_rag_questions": {},
+    "latency_s": {
+      "p50": null,
+      "p95": null,
+      "max": null
+    },
+    "judge_usage": {},
+    "pipeline_errors": [],
+    "answers": {
+      "median_chars": null,
+      "max_chars": null,
+      "scopes": {},
+      "truncated": []
+    },
+    "final_bar": {
+      "verdict": "PARTIAL",
+      "rows": [
+        {
+          "criterion": "Routing accuracy",
+          "value": 1.0,
+          "target": ">= 1.0",
+          "passed": true,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Faithfulness",
+          "value": null,
+          "target": ">= 0.88",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Correctness",
+          "value": null,
+          "target": ">= 0.85",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Contextual Recall",
+          "value": null,
+          "target": ">= 0.9",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "unanswerable · Abstention",
+          "value": null,
+          "target": ">= 1.0",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc · Source Match",
+          "value": null,
+          "target": ">= 0.9",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc · Correctness",
+          "value": null,
+          "target": ">= 0.8",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc_unanswerable · Abstention",
+          "value": null,
+          "target": ">= 1.0",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "followup · Correctness",
+          "value": null,
+          "target": ">= 0.8",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "Latency p95 (s)",
+          "value": null,
+          "target": "<= 35.0",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "Pipeline errors",
+          "value": 0,
+          "target": "<= 0",
+          "passed": true,
+          "ungraded": 0
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "base_run": "20261223-234150",
+    "rows": [],
+    "same_answers": false,
+    "routing": [
+      0.95,
+      1.0
+    ],
+    "routing_n": 20,
+    "latency_p95": [
+      14.01,
+      null
+    ],
+    "regressions": []
+  }
+}
