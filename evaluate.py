@@ -10,7 +10,7 @@ What it measures
                        Faithfulness, Correctness (GEval vs the expected answer)
                      unanswerable questions (evals/unanswerable.json, hand-written):
                        Abstention (GEval: says "not in the report" instead of inventing
-                       an answer)
+                       an answer; the judge sees the retrieved chunks; median of 3 grades)
                      conversation cases (evals/conversation_cases.json, hand-written):
                        questions in a session with TWO documents (Faithfulness, Correctness,
                        and a deterministic Source Match: did the citations come from the
@@ -269,6 +269,13 @@ ABSTENTION_STEPS = [
     "report; presenting outside or invented information as the report's content is a failure.",
     "Specific figures, names or facts attributed to the report that the expected output says are "
     "absent should get the lowest score.",
+    # Phase 5, step 2: the judge had no view of the report, so it marked down true related
+    # facts the answer quoted from it whenever the expected output did not list them ("risks
+    # violating step 4 if these details are not in the report").
+    "The retrieval context holds the report passages the answer was based on. A fact in the "
+    "answer that is stated in the retrieval context IS the report's content: do not count it as "
+    "outside or invented information, and credit an answer that, after saying the requested "
+    "information is absent, correctly gives the closest related facts the report does contain.",
 ]
 
 
@@ -299,7 +306,7 @@ def build_metrics(case_type: str, strict: bool) -> dict:
             "Abstention": GEval(
                 name="Abstention", model=j(), evaluation_steps=ABSTENTION_STEPS,
                 evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
-                                   SingleTurnParams.EXPECTED_OUTPUT],
+                                   SingleTurnParams.EXPECTED_OUTPUT, SingleTurnParams.RETRIEVAL_CONTEXT],
                 threshold=METRIC_THRESHOLD, async_mode=False,
             ),
         }
@@ -616,6 +623,24 @@ NOT_APPLICABLE = {"score": None, "passed": None, "judge": {}, "error": None, "no
                   "reason": "not applicable: nothing was retrieved, so there is no context to check against"}
 
 
+# Phase 5, step 2: graded twice, near-identical refusals scored 0.9 then 0.6 on the same
+# question, a swing larger than the pass mark's margin (0.7). These metrics are graded n
+# times and the median grade is kept (the rubric and the pass mark are unchanged).
+REPEATED_METRICS = {"Abstention": 3}
+
+
+def _median_of(n: int, metric, tc, judge) -> dict:
+    grades = []
+    for _ in range(n):
+        metric.measure(tc)
+        grades.append((metric.score, metric.reason, _metric_details(metric)))
+    grades.sort(key=lambda g: g[0])
+    score, reason, details = grades[n // 2]
+    return {"score": score, "passed": score >= metric.threshold, "reason": reason,
+            "judge": dict(judge.used), "error": None, "details": details,
+            "repeats": [g[0] for g in grades]}
+
+
 def score_metric(case: dict, name: str, metric) -> dict:
     tc = LLMTestCase(
         input=judge_input(case),
@@ -627,6 +652,8 @@ def score_metric(case: dict, name: str, metric) -> dict:
     )
     judge = metric.model
     try:
+        if name in REPEATED_METRICS:
+            return _median_of(REPEATED_METRICS[name], metric, tc, judge)
         metric.measure(tc)
         return {"score": metric.score, "passed": bool(metric.success), "reason": metric.reason,
                 "judge": dict(judge.used), "error": None, "details": _metric_details(metric)}
@@ -950,6 +977,8 @@ def main() -> None:
         run_dir.mkdir(parents=True, exist_ok=True)
         # Grade exactly the questions the source run answered, as it stored them.
         by_id = {c["id"]: c for c in rag_cases}
+        if args.ids is not None:  # re-grade only the chosen questions
+            run["cases"] = {cid: c for cid, c in run["cases"].items() if cid in args.ids}
         rag_cases = [{**by_id.get(cid, {}), **c, "id": cid} for cid, c in run["cases"].items()]
         if args.compare is None:
             args.compare = args.regrade

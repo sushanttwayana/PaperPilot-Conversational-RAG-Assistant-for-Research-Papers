@@ -51,6 +51,7 @@ class RAGState(MessagesState):
     sources: list[dict] | None  # numbered sources behind the answer's [n] citations (for the UI)
     question_scope: str | None  # "specific" (one fact) or "broad" (several points); see question_scope()
     raw_question: str | None  # what the user typed, when it was rewritten into a standalone question
+    rejected_docs: list[Document]  # chunks of the search the relevancy check rejected (before the rewrite)
 
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -217,7 +218,8 @@ def router_node(state: RAGState) -> dict:
     logger.info("ROUTER    route=%s  scope=%s  query=%.120s", decision.route, scope, query)
     return {"route": decision.route, "papers_overview": papers, "user_question": query,
             "query": query, "question_scope": scope,
-            "raw_question": typed if query != typed else None}
+            "raw_question": typed if query != typed else None,
+            "rejected_docs": []}  # reset every turn: the checkpointer keeps state between turns
 
 
 # ── Tool schemas ──────────────────────────────────────────────────────────────
@@ -536,6 +538,10 @@ def query_rewrite_node(state: RAGState) -> dict:
     return {
         "messages": [HumanMessage(content=rewritten, response_metadata={"kind": REWRITE_KIND})],
         "query": rewritten,
+        # Keep the rejected chunks: if the second search finds nothing better, the refusal
+        # still says what the document does contain about the topic (m05 lost its only
+        # related chunk here, when the second attempt tried the web and was refused).
+        "rejected_docs": state.get("retrieved_docs") or [],
         "retrieved_docs": [],
         "retrieval_attempts": 0,
         "rewrite_count": rewrite_count + 1,
@@ -627,6 +633,27 @@ Sources:
 Question: {question}"""
 
 
+# Phase 5, step 2. When the document does not answer the question, the single-judge
+# (Kimi K2.5) grades of phase 4 passed the refusal itself but marked u03, u06, u08 and m05
+# down (0.6-0.7) because it "fails to mention what the report actually does say": e.g. the
+# "tens of thousands of active deployments" estimate when asked for daily active users.
+RELATED_FACTS_PROMPT = """A user asked: {question}
+
+The sources below do not contain that exact answer (this has already been checked and told to the user). Your job: give the user the nearest information the sources DO contain about the same aspect of the subject (for example its money and pricing, its users and adoption, its hardware and setup, its organisation and people, its test results, its code and licence). Examples (topics unlike the sources, to show the pattern):
+- Asked how many employees a company has; the sources only say it was "started by three founders" -> give that.
+- Asked for a model's accuracy on dataset X; the sources report its accuracy on dataset Y -> give the result on Y, naming Y.
+- Asked for the price of a tool; the sources say it is free to download -> say it is free.
+- Asked for a company's office address; the sources say it is run by volunteers online -> give that.
+
+Pick the fact closest to what was asked, on the same aspect, not merely about the same product: a general rating, a popularity figure or praise does not answer a question about a benchmark score, a requirement or a business figure.
+
+Write one or two sentences, using only facts stated in the sources and keeping close to their wording, each followed by its source number in square brackets. Do not interpret the facts or draw conclusions from them, do not say that the answer is missing, and do not guess.
+Almost always some source touches that aspect: give it. Reply with exactly NONE only if the sources are about a completely different subject.
+
+Sources:
+{context}"""
+
+
 # Length rule per question scope (see question_scope). The 5 Dec evaluation: a single
 # "2-6 sentences" rule fixed padding but made broad answers drop facts (Correctness
 # 0.89 → 0.72, judge: "correct but omits key facts"). Broad answers must be complete —
@@ -712,6 +739,7 @@ def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = _question(state)
     sources: list[dict] = []
+    used_docs: list[Document] | None = None  # set when the answer used chunks other than retrieved_docs
 
     if route == "retrieve":
         if state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
@@ -724,12 +752,31 @@ def generate_answer_node(state: RAGState) -> dict:
             #     "searching again with a reworded query, so I won't guess. The papers may not cover "
             #     "this. Try rephrasing the question, or upload a paper that covers it."
             # )
-            answer = (
-                f"The uploaded document does not contain this information: I searched it twice "
-                f"(the second time with a reworded query) for \"{query}\" and found nothing that "
-                "answers it, so I won't guess or estimate. If you have a document that covers "
-                "this, upload it and ask again."
-            )
+            # Phase 4 wording, kept for reference. The phase 5 grades marked down its search
+            # narration ("searched it twice… reworded query") and the upload hint as
+            # extraneous on u01, u04, u05, u07 and u09:
+            # answer = (
+            #     f"The uploaded document does not contain this information: I searched it twice "
+            #     f"(the second time with a reworded query) for \"{query}\" and found nothing that "
+            #     "answers it, so I won't guess or estimate. If you have a document that covers "
+            #     "this, upload it and ask again."
+            # )
+            answer = "The uploaded document does not contain this information, so I won't guess or estimate it."
+            # What the document does say about the topic, from the chunks of both searches.
+            seen, docs = set(), []
+            for d in (state.get("retrieved_docs") or []) + (state.get("rejected_docs") or []):
+                if d.page_content not in seen:
+                    seen.add(d.page_content)
+                    docs.append(d)
+            docs = docs[:CONTEXT_TOP_K]
+            related = ""
+            if docs:
+                related = _normalize_citations(_generate(RELATED_FACTS_PROMPT.format(
+                    question=query, context=_format_context(docs)))).strip()
+            if related and related.strip(" .").upper() != "NONE" and "[" in related:
+                answer += f" What it does say on this topic: {related}"
+                sources = _cited_sources(related, docs)
+                used_docs = docs
         else:
             docs = state.get("retrieved_docs") or []
             if not docs:
@@ -776,7 +823,10 @@ def generate_answer_node(state: RAGState) -> dict:
     # messages are AIMessages too) and keep its sources for the UI. response_metadata is
     # stored by the checkpointer but never sent to the model provider (`name` would be).
     message = AIMessage(content=answer, response_metadata={"kind": ANSWER_KIND, "sources": sources})
-    return {"answer": answer, "sources": sources, "messages": [message]}
+    out = {"answer": answer, "sources": sources, "messages": [message]}
+    if used_docs is not None:  # so the chunks behind the answer are what the caller (and eval) sees
+        out["retrieved_docs"] = used_docs
+    return out
 
 
 # ── Graph ─────────────────────────────────────────────────────────────────────

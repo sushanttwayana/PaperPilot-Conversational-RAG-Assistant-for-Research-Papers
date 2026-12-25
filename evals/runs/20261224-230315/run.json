@@ -1,0 +1,678 @@
+{
+  "run_id": "20261224-230315",
+  "session_id": "eval_20261224-230315",
+  "started_at": "2026-12-24T23:03:15",
+  "config": {
+    "git_commit": "c665337-dirty",
+    "models": {
+      "router": "bedrock:openai.gpt-oss-20b → fallbacks ['bedrock:openai.gpt-oss-120b']",
+      "fast": "ollama:qwen3:8b → fallbacks ['bedrock:openai.gpt-oss-20b']",
+      "generator": "bedrock:openai.gpt-oss-120b → fallbacks ['bedrock:openai.gpt-oss-20b']",
+      "judge": "bedrock:moonshotai.kimi-k2.5 [flex]"
+    },
+    "judge": {
+      "primary": "moonshotai.kimi-k2.5",
+      "fallbacks": [],
+      "strict": false
+    },
+    "embedding_model": "gemini-embedding-001",
+    "reranker": {
+      "enabled": true,
+      "model": "jinaai/jina-reranker-v1-turbo-en",
+      "candidates": 20
+    },
+    "metric_threshold": 0.7,
+    "testset_hash": "bfba9152bcd3",
+    "limit": null,
+    "ids": [
+      "m05",
+      "u01",
+      "u02",
+      "u03",
+      "u04",
+      "u05",
+      "u06",
+      "u07",
+      "u08",
+      "u09",
+      "u10"
+    ]
+  },
+  "routing": null,
+  "cases": {
+    "u01": {
+      "type": "unanswerable",
+      "input": "What score did Moltbot achieve on the SWE-bench coding benchmark according to the report?",
+      "expected_output": "The report does not give a SWE-bench score for Moltbot.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The report assigns Moltbot an overall rating of 3.5 out of 5 in its assessment [3].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "What score did Moltbot achieve on the SWE-bench coding benchmark according to the report?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "are\n[31] AIMultiple. (2026, January 29). Moltbot (Formerly Clawdbot) Use Cases and Security\n[2026]. https://research.aimultiple.com/moltbot/\n[32] ByteIota. (2026, January 28). Moltbot Hits 103000 GitHub Stars in Record Time. https://b\nyteiota.com/moltbot-hits-103000-github-stars-in-record-time/\n[33] ChatPRD. (2026, January 27). How I AI: My 24 Hours with Clawdbot (aka Moltbot). http\ns://www.chatprd.ai/how-i-ai/24-hours-with-clawdbot-moltbot-3-workflows-for-ai-agent\n[34] LinkedIn. (2026, January 27). Umar Lateef's Post on Moltbot Growth. https://www.linke\ndin.com/posts/ulateef_moltbot-went-from-zero-to-60000-github-stars-activity-742218762633\n5653888-NZDf\n[35] YouTube. (2026, January 27). My honest experience with Clawdbot (now Moltbot). http\ns://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot",
+          "[18] Metana. (2026, January 29). What Is Moltbot? Everything You Need to Know in 2026. htt\nps://metana.io/blog/what-is-moltbot-everything-you-need-to-know-in-2026/\n[19] Forbes. (2026, January 30). Moltbot Gets Another New Name, OpenClaw, And Triggers\nConcerns. https://www.forbes.com/sites/ronschmelzer/2026/01/30/moltbot-molts-again-and-\nbecomes-openclaw-pushback-and-concerns-grow/\n[20] Moltbot.you. (2026, January 26). Moltbot vs Alternatives - Compare AI Assistants. http\ns://moltbot.you/moltbot-vs-alternatives.html\n[21] DataCamp. (2026, January 27). Moltbot (Clawdbot) Tutorial: Control Your PC from\nWhatsApp. https://www.datacamp.com/tutorial/moltbot-clawdbot-tutorial\n[22] SOC Prime. (2026, January 29). Moltbot Risks: Exposed Admin Ports and Poisoned Skills.\nhttps://socprime.com/active-threats/the-moltbot-clawdbots-epidemic/\n[23] Zen van Riel. (2026, January 29). Moltbot vs Claude Code - Choosing Your AI Assistant. ht",
+          "organizations should not accept.\nFor Individual Users:\nMoltbot offers genuinely transformative capabilities for technically capable individuals\nwilling to invest setup time and accept security responsibilities. The privacy-first\narchitecture and cost advantages make it compelling for personal use despite rough edges.\nOverall Rating: 3.5/5\nStrengths:\n✅ Revolutionary autonomous capabilities\n✅ Privacy-first local architecture\n✅ Extensible open-source ecosystem\n✅ Active community and development\n✅ Multi-platform messaging integration\n✅ Cost-effective vs commercial alternatives\nWeaknesses:\n❌ Serious security vulnerabilities\n❌ High technical complexity\n❌ Immature codebase quality\n❌ Significant setup burden\n❌ Limited documentation consistency\n❌ No commercial support available\n13.5 Strategic Positioning\n13.6 Final Assessment",
+          "ttps://heygeeks.in/blog/moltbot-a-self-hosted-ai-agent-with-memory-and-tools\n[6] Milvus.io. (2025, September 3). What is Clawdbot and how does it work? https://milvus.io/\nai-quick-reference/what-is-clawdbot-and-how-does-it-work\n[7] Forbes. (2026, January 27). Viral AI Sidekick 'Clawdbot' Changes Name To 'Moltbot' And\nSheds Its Old Skin. https://www.forbes.com/sites/ronschmelzer/2026/01/27/viral-ai-sidekick-c\nlawdbot-changes-name-to-moltbot-and-sheds-its-old-skin/\n[8] DigitalOcean. (2026, January 29). One-Click Deploy, Security-hardened, Production-\nReady Moltbot. https://www.digitalocean.com/blog/moltbot-on-digitalocean\n[9] Vertu. (2026, January 27). Clawdbot Review 2026: Is This Personal AI Agent Worth It? http\ns://vertu.com/lifestyle/clawdbot-a-rational-review-of-viral-ai-tools-real-strengths-and-serio\nus-pitfalls/\n[10] Apiyi Help. (2026, January 27). ClawdBot Renamed to Moltbot. https://help.apiyi.com/e\nn/clawdbot-renamed-moltbot-complete-guide-en.html",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it",
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 18.01
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.5,
+          "passed": false,
+          "reason": "The actual output correctly states that the document does not contain the SWE-bench score information and avoids inventing an answer, satisfying evaluation steps 1 and 2. However, it then provides a specific figure (3.5/5 overall rating) attributed to the report with a citation [3], which appears to be fabricated—the retrieval context shows this rating appears in passage [3] of the context (the 'Overall Rating: 3.5/5' section), but the actual output incorrectly cites it as [3] when the retrieval context uses different numbering. More critically, the actual output presents this overall rating as if it were the closest related fact to the SWE-bench question, when in fact the rating is completely unrelated to coding benchmarks. The expected output simply states the information is absent without adding irrelevant details. The actual output's addition of the unrelated 3.5/5 rating, while technically from the report, is misleading in context and violates the spirit of step 5—providing 'closest related facts' should mean genuinely related information, not any random fact from the document. The citation error and the irrelevance of the added information warrant a significant deduction.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u02": {
+      "type": "unanswerable",
+      "input": "How many full-time employees work on Moltbot according to the report?",
+      "expected_output": "The report does not state how many employees work on Moltbot.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The report describes Moltbot as “still a pet project, and it’s very much vibe‑code without any serious approach” rather than a formally staffed commercial effort[2].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "How many full-time employees work on Moltbot according to the report?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "are\n[31] AIMultiple. (2026, January 29). Moltbot (Formerly Clawdbot) Use Cases and Security\n[2026]. https://research.aimultiple.com/moltbot/\n[32] ByteIota. (2026, January 28). Moltbot Hits 103000 GitHub Stars in Record Time. https://b\nyteiota.com/moltbot-hits-103000-github-stars-in-record-time/\n[33] ChatPRD. (2026, January 27). How I AI: My 24 Hours with Clawdbot (aka Moltbot). http\ns://www.chatprd.ai/how-i-ai/24-hours-with-clawdbot-moltbot-3-workflows-for-ai-agent\n[34] LinkedIn. (2026, January 27). Umar Lateef's Post on Moltbot Growth. https://www.linke\ndin.com/posts/ulateef_moltbot-went-from-zero-to-60000-github-stars-activity-742218762633\n5653888-NZDf\n[35] YouTube. (2026, January 27). My honest experience with Clawdbot (now Moltbot). http\ns://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot",
+          "alternatives.\nSustained Users (1+ month):\nTend to be developers who've invested significant setup time and integrated Moltbot deeply\ninto workflows. High switching cost creates retention.\nAbandoned Users:\nOften cite setup complexity, security concerns, or insufficient value for API costs as\nabandonment reasons. \"Most secrets are still valid\" finding suggests some users abandoned\nwithout proper cleanup[32].\nThe most balanced long-term review captures the dichotomy: \"First, my problem with\nMoltBot is that it's still a pet project, and it's very much vibe-code without any serious\napproach... BUT... recently I was fixing documentation and even opened a pull request while\nI was at the hairdresser. MoltBot was managing several Claude Code instances for me. It\nupdates dependencies on my computer and monitors changelogs of tools and libraries I\nuse\"[37].\nLong-term users consistently report transformative capability paired with ongoing friction",
+          "Negative:\nNo official commercial support available\nResponse quality varies widely\nBreaking changes sometimes poorly communicated\nScammer presence during name transition created confusion[1][7]\nvs ChatGPT/Claude:\n\"Moltbot feels closer to pair programming than autocomplete\"[5] and \"can actually do\nthings, not just suggest them\"[20]. Users value execution capability but miss the polish and\nreliability of commercial offerings.\nvs Traditional Automation:\n\"This is not 'suggestive AI.' This is delegated execution\"[5]. Moltbot handles edge cases and\nvariations that break rigid automation workflows.\nvs Managed AI Assistants:\n\"The experience of giving a command via voice and receiving a detailed report in my email\ninbox felt seamless and powerful\"[33]. However, setup complexity far exceeds managed\nalternatives.\nSustained Users (1+ month):\nTend to be developers who've invested significant setup time and integrated Moltbot deeply\ninto workflows. High switching cost creates retention.",
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "s://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot\n[37] nek12.dev. (2026, January 27). I've been using MoltBot for a month now. Full review. htt\nps://nek12.dev/blog/en/moltbot-review-2026",
+          "Unlike traditional AI assistants limited to proprietary interfaces, Moltbot integrates\nnatively with messaging platforms users already employ daily[3][20]:\nSupported Channels: WhatsApp (via Baileys protocol), Telegram, Discord, Slack, Signal,\niMessage, Microsoft Teams, Matrix, WebChat, macOS/iOS/Android apps\nThis multi-channel approach enables users to interact with their AI assistant from any\ndevice, anywhere, using familiar interfaces. One user reported \"building an entire website\nfrom phone via Telegram\"—demonstrating the platform's flexibility[2].\nMoltbot maintains long-term memory across sessions using local file storage, enabling\ncontext retention that spans days or weeks[5][23]. Unlike browser-based chatbots that reset\nwith each session, Moltbot remembers:\nThis persistent memory transforms the interaction model from stateless question-\nanswering to stateful collaboration.\nThe platform's proactive capabilities represent a paradigm shift from reactive assistants[2]\n[32]:"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 19.77
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the document does not contain information about full-time employees and avoids inventing a specific number, satisfying evaluation steps 1 and 2. It then provides relevant related context from the report (citing [2], though the actual source appears to be [37] in the retrieval context) describing Moltbot as 'still a pet project, and it's very much vibe-code without any serious approach,' which aligns with evaluation step 5's guidance to credit answers that give closest related facts after noting the absence of requested information. The answer does not present outside information as the report's content. However, there is a minor citation discrepancy—the answer cites [2] while the relevant quote appears in source [37] in the retrieval context—though this does not significantly detract from the overall quality since the substance of the quote is indeed from the report.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u03": {
+      "type": "unanswerable",
+      "input": "How much venture capital funding has Moltbot raised, according to the report?",
+      "expected_output": "The report does not give a funding amount; it only lists an unclear long-term funding or governance model as a concern.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The report states that Moltbot’s long‑term funding or governance model is unclear, with no specific venture‑capital amount disclosed[2].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "How much venture capital funding has Moltbot raised, according to the report?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "infrastructure software.\nPositive Signals:\nActive development with frequent commits and releases\nGrowing contributor base beyond founder\nExpanding skills ecosystem with community contributions\nSustained media attention beyond initial viral spike\nRisk Factors:\nProject heavily dependent on founder Peter Steinberger\nSecurity incidents could trigger abandonment wave\nAnthropic naming conflicts suggest potential future friction\nUnclear long-term funding or governance model\nBased on current metrics, Moltbot appears positioned for:\nNear-term (3-6 months):\nContinued strong growth among developer and power-user communities\nSecurity hardening as project matures\nExpanded skills ecosystem and integration coverage\nPossible emergence of managed hosting services\nMedium-term (6-12 months):\nPotential enterprise pilots by security-conscious organizations\nEcosystem consolidation with dominant skills and patterns\nCompetition from similar open-source projects",
+          "Growing concerns about data privacy, training data usage, and surveillance capitalism\ncreated appetite for self-hosted alternatives[32]. Moltbot positioned as the privacy-\nrespecting answer to ChatGPT and Claude.\n4. Influencer Amplification\nHigh-profile endorsements from tech leaders accelerated awareness[32]:\nAndrej Karpathy (former Tesla AI lead)\nDavid Sacks (tech investor)\nMacStories featured as \"future of personal AI assistants\"\n5. Scarcity-Driven Hardware Runs\nReports of Mac Minis being purchased en masse to host Moltbot created perception of\nscarcity and urgency[7]. This hardware movement generated secondary media coverage\nbeyond tech circles.\n6. Naming Drama\nThe Anthropic trademark dispute and forced rebranding generated substantial secondary\npublicity[1][7]. The chaos of crypto scammers hijacking old accounts created additional\nviral moments that kept Moltbot in conversation.\n7. \"Too Good to Be True\" Curiosity",
+          "Moltbot achieved exceptional growth velocity that ranks among the fastest in GitHub\nhistory[32][39]:\nFor context, this growth trajectory exceeds most established open-source projects and\nrivals only the most viral AI releases of the past decade.\n1. Perfect Timing in AI Agent Era\nMoltbot launched as \"agentic AI\" transitioned from concept to mainstream conversation.\nThe market demonstrated clear demand for AI that \"does things\" rather than just \"talks\nabout things\"[32][40].\n2. Developer Empowerment Narrative\nCreator Peter Steinberger embodied the \"one developer with AI can match entire teams\"\nnarrative[39]. He pushed 1,374 commits in a single day, demonstrating AI-augmented\nproductivity that resonated with developer audiences.\n3. Privacy Backlash Against Cloud AI\n5.4 Versus Moltbot-Specific Competitors\n6. The Viral Phenomenon Explained\n6.1 Unprecedented Growth Metrics\n9,000 stars in first 24 hours after going viral\n•\n60,000+ stars within 72 hours (January 24-27, 2026)[34]\n•",
+          "are\n[31] AIMultiple. (2026, January 29). Moltbot (Formerly Clawdbot) Use Cases and Security\n[2026]. https://research.aimultiple.com/moltbot/\n[32] ByteIota. (2026, January 28). Moltbot Hits 103000 GitHub Stars in Record Time. https://b\nyteiota.com/moltbot-hits-103000-github-stars-in-record-time/\n[33] ChatPRD. (2026, January 27). How I AI: My 24 Hours with Clawdbot (aka Moltbot). http\ns://www.chatprd.ai/how-i-ai/24-hours-with-clawdbot-moltbot-3-workflows-for-ai-agent\n[34] LinkedIn. (2026, January 27). Umar Lateef's Post on Moltbot Growth. https://www.linke\ndin.com/posts/ulateef_moltbot-went-from-zero-to-60000-github-stars-activity-742218762633\n5653888-NZDf\n[35] YouTube. (2026, January 27). My honest experience with Clawdbot (now Moltbot). http\ns://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 17.29
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the report does not contain venture capital funding information and avoids inventing a specific figure, satisfying steps 1 and 2. It then provides the closest related fact from the report—that Moltbot's 'long-term funding or governance model is unclear'—which matches the expected output's description and is directly supported by the retrieval context (specifically the 'Risk Factors' section stating 'Unclear long-term funding or governance model'). The answer properly attributes this to the report using a citation [2], and does not present outside information as the report's content. The only minor difference from the expected output is the additional detail 'with no specific venture-capital amount disclosed,' but this is a reasonable inference from the report's content and does not contradict the expected output's meaning. The response successfully follows step 5 by giving the closest related facts after stating the requested information is absent.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u04": {
+      "type": "unanswerable",
+      "input": "Which languages other than English does the report say Moltbot's interface supports?",
+      "expected_output": "The report does not list supported interface languages.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it.",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "Which languages other than English does the report say Moltbot's interface supports?",
+        "cited_titles": [],
+        "truncated": false,
+        "retrieval_context": [
+          "Unlike traditional AI assistants limited to proprietary interfaces, Moltbot integrates\nnatively with messaging platforms users already employ daily[3][20]:\nSupported Channels: WhatsApp (via Baileys protocol), Telegram, Discord, Slack, Signal,\niMessage, Microsoft Teams, Matrix, WebChat, macOS/iOS/Android apps\nThis multi-channel approach enables users to interact with their AI assistant from any\ndevice, anywhere, using familiar interfaces. One user reported \"building an entire website\nfrom phone via Telegram\"—demonstrating the platform's flexibility[2].\nMoltbot maintains long-term memory across sessions using local file storage, enabling\ncontext retention that spans days or weeks[5][23]. Unlike browser-based chatbots that reset\nwith each session, Moltbot remembers:\nThis persistent memory transforms the interaction model from stateless question-\nanswering to stateful collaboration.\nThe platform's proactive capabilities represent a paradigm shift from reactive assistants[2]\n[32]:",
+          "Cloud AI assistants provide suggestions and generate text, but Moltbot executes real\nautomation[20][40]:\nOne reviewer noted: \"Ask it to 'organize my inbox by priority' and it actually does it—not\njust tells you how to do it\"[20].\n3. Multi-Platform Native Integration\nMoltbot natively supports 9+ messaging platforms simultaneously (WhatsApp, Telegram,\nDiscord, Slack, Signal, iMessage, Matrix, MS Teams), not just a proprietary web interface[20]\n[23]. Users interact through tools they already use daily rather than learning new\ninterfaces.\n5. Competitive Advantages Against Rivals\n5.1 Comparison Matrix\n5.2 Key Differentiators\nChatGPT tells you how to organize your inbox; Moltbot actually does it\n•\nClaude suggests email responses; Moltbot sends them\n•\nSiri adds calendar events you dictate; Moltbot manages scheduling conflicts\nautonomously\n•",
+          "Moltbot includes a dedicated \"clawd-managed\" Chrome/Chromium instance with Chrome\nDevTools Protocol (CDP) control for advanced web automation[3]:\nAll data persists locally on the user's filesystem using plaintext Markdown and JSON\nfiles[16][22]:\nStorage Locations:\nConfiguration files in ~/.moltbot/config/\nSession histories and conversation logs\nAPI keys and credentials (plaintext—security concern)\n3.2 Gateway Architecture\nGateway Daemon: Runs persistently on host machine, managing all connections\nand state\n•\nWebSocket Control Plane: Handles real-time communication between components\n•\nChannel Connectors: Interface with messaging platforms via APIs and protocols\n•\nSession Management: Maintains isolated sessions with context and history\n•\nTool Orchestration: Coordinates execution of skills and system commands\n•\n3.3 AI Model Integration\n3.4 Browser Control System\nCapture webpage snapshots and screenshots\n•\nExecute complex browser actions and form submissions\n•",
+          "Moltbot vs Claude Code:\nClaude Code (terminal-based agent by Anthropic) excels at development workflows but\nlacks Moltbot's messaging integration, persistence, and multi-service orchestration[23].\nBest for coding velocity; Moltbot better for cross-platform task automation.\nMoltbot vs Macaron:\nMacaron offers managed AI assistant service with simpler setup but requires $29/month\nsubscription and processes data on vendor servers[26]. Moltbot trades convenience for\nprivacy and cost savings.\nMoltbot vs Traditional Automation (Zapier, Make, n8n):\nTraditional automation platforms require manual workflow construction. Moltbot offers\nnatural language tasking with AI reasoning to handle edge cases and variations traditional\nautomations cannot accommodate.\nMoltbot achieved exceptional growth velocity that ranks among the fastest in GitHub\nhistory[32][39]:\nFor context, this growth trajectory exceeds most established open-source projects and",
+          "The platform employs a sophisticated Gateway control plane design that serves as the\ncentral nervous system[3][9]:\nThe Gateway architecture enables flexible multi-device coordination, allowing iOS/Android\nnodes to pair with the central Gateway and execute device-specific actions like camera\ncapture, screen recording, and notifications[3].\nMoltbot operates as a model-agnostic platform supporting multiple LLM backends[2][20]:\nSupported Models:\nAnthropic Claude (Sonnet, Opus)\nOpenAI GPT-4 and GPT-4 Turbo\nGoogle Gemini\nLocal models via Ollama\nLocal models via LM Studio\nAWS Bedrock integration\nUsers can switch between providers without reconfiguring the entire setup, offering\nflexibility for cost optimization and capability matching. However, user reviews indicate\nClaude performs significantly better than GPT for the assistant role[37].\nMoltbot includes a dedicated \"clawd-managed\" Chrome/Chromium instance with Chrome\nDevTools Protocol (CDP) control for advanced web automation[3]:",
+          "Feature\nMoltbot\nChatGPT\nClaude\nSiri/Alexa\nSelf-hosted\n✓\n✗\n✗\n✗\nData privacy\n✓\n✗\n✗\n✗\nExecute actions\n✓\n~\n~\n~\nPersistent memory\n✓\n✗\n~\n✗\nMulti-channel\n✓\n✗\n✗\n~\nOpen-source\n✓\n✗\n✗\n✗\nSkills ecosystem\n✓ (565+)\n~ (limited)\n✗\n~\nCost\nAPI only\n$20/mo\n$20/mo\nFree/Limited\nTable 4: Moltbot competitive comparison\n1. Privacy-First Architecture\nMoltbot's self-hosted model ensures complete data sovereignty[9][20]. Unlike ChatGPT,\nClaude, and other cloud services that process data on vendor servers, Moltbot keeps all\nconversations, files, and credentials on user-controlled hardware with zero third-party\nserver involvement.\nFor privacy-conscious users and organizations handling sensitive data, this architectural\ndifference is fundamental and non-negotiable.\n2. Genuine Task Execution vs Passive Responses\nCloud AI assistants provide suggestions and generate text, but Moltbot executes real\nautomation[20][40]:\nOne reviewer noted: \"Ask it to 'organize my inbox by priority' and it actually does it—not"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 15.19
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the document does not contain information about supported interface languages, which aligns with evaluation steps 1 and 2. The expected output similarly states 'The report does not list supported interface languages.' Both responses appropriately indicate the absence of the requested information rather than inventing an answer. The retrieval context confirms that while the report extensively discusses supported messaging platforms (WhatsApp, Telegram, Discord, etc.) and multi-channel integration, it never mentions interface languages. The actual output's phrasing 'I won't guess or estimate it' is slightly more conversational than the expected output, but it satisfies the core requirement of clearly stating the information is absent without adding outside information or presenting invented facts as report content.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u05": {
+      "type": "unanswerable",
+      "input": "Which SOC 2 or ISO 27001 certification does the report say Moltbot holds?",
+      "expected_output": "The report does not say Moltbot holds any SOC 2 or ISO 27001 certification.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it.",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "Which SOC 2 or ISO 27001 certification does the report say Moltbot holds?",
+        "cited_titles": [],
+        "truncated": false,
+        "retrieval_context": [
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it",
+          "Documented approval workflows for sensitive operations\nRegular security training for users\nPeriodic access reviews and credential rotation\nChange management process for configuration updates\nGovernance Controls:\nClear policies on acceptable use\nData classification and handling requirements\nIncident escalation procedures\nCompliance validation for regulated data\nFor Organizations:\nMoltbot represents emerging category of \"agentic infrastructure\" that will likely become\nmainstream. Early exploration positions organizations to:\nUnderstand capabilities and limitations of autonomous agents\nDevelop internal expertise before market maturity\nInfluence tool evolution through community participation\nPrepare for eventual enterprise-grade offerings\nHowever, production deployment of current version carries significant risk that most\norganizations should not accept.\nFor Individual Users:\nMoltbot offers genuinely transformative capabilities for technically capable individuals",
+          "Moltbot includes a dedicated \"clawd-managed\" Chrome/Chromium instance with Chrome\nDevTools Protocol (CDP) control for advanced web automation[3]:\nAll data persists locally on the user's filesystem using plaintext Markdown and JSON\nfiles[16][22]:\nStorage Locations:\nConfiguration files in ~/.moltbot/config/\nSession histories and conversation logs\nAPI keys and credentials (plaintext—security concern)\n3.2 Gateway Architecture\nGateway Daemon: Runs persistently on host machine, managing all connections\nand state\n•\nWebSocket Control Plane: Handles real-time communication between components\n•\nChannel Connectors: Interface with messaging platforms via APIs and protocols\n•\nSession Management: Maintains isolated sessions with context and history\n•\nTool Orchestration: Coordinates execution of skills and system commands\n•\n3.3 AI Model Integration\n3.4 Browser Control System\nCapture webpage snapshots and screenshots\n•\nExecute complex browser actions and form submissions\n•",
+          "Security Research Consensus: \"It's terrifying. No directory sandboxing\" — Hacker News\ndiscussion[32].\nOne security researcher characterized Moltbot as \"infostealer malware disguised as an AI\npersonal assistant\"[16]—a provocative but technically defensible assessment given the\ncredential access and system permissions granted.\nPlaintext Storage: Moltbot stores sensitive credentials in plaintext JSON and Markdown\nfiles within ~/.moltbot/ directory structure[16][22]. This includes:\nReal-World Exposure Examples:\nNotion token exposing entire healthcare company documentation[32]\nKubernetes certificate providing privileged cluster access at fintech company[32]\n181 unique secrets found in public Moltbot repositories, 65 still valid[32]\nNo Encryption at Rest: Unlike password managers or enterprise secret management\nsystems, Moltbot implements no encryption for stored credentials. Any process with read\naccess to user files can extract all secrets.",
+          "organizations should not accept.\nFor Individual Users:\nMoltbot offers genuinely transformative capabilities for technically capable individuals\nwilling to invest setup time and accept security responsibilities. The privacy-first\narchitecture and cost advantages make it compelling for personal use despite rough edges.\nOverall Rating: 3.5/5\nStrengths:\n✅ Revolutionary autonomous capabilities\n✅ Privacy-first local architecture\n✅ Extensible open-source ecosystem\n✅ Active community and development\n✅ Multi-platform messaging integration\n✅ Cost-effective vs commercial alternatives\nWeaknesses:\n❌ Serious security vulnerabilities\n❌ High technical complexity\n❌ Immature codebase quality\n❌ Significant setup burden\n❌ Limited documentation consistency\n❌ No commercial support available\n13.5 Strategic Positioning\n13.6 Final Assessment"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 18.59
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the document does not contain the requested information about SOC 2 or ISO 27001 certifications, satisfying evaluation steps 1 and 2. It avoids inventing specific answers and does not present outside information as the report's content (step 3). The expected output similarly states the report does not say Moltbot holds these certifications. The actual output is slightly less precise than the expected output—it says 'I won't guess or estimate' rather than explicitly stating 'Moltbot does not hold any'—but this is a minor difference in phrasing. The retrieval context confirms no certification information is present, mentioning only security concerns, plaintext credential storage, and lack of enterprise-grade security features. The actual output appropriately avoids attributing any specific certification status to the report.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u06": {
+      "type": "unanswerable",
+      "input": "What was Moltbot's annual revenue in 2025 according to the report?",
+      "expected_output": "The report does not give any revenue figure; it describes Moltbot as free, open-source (MIT-licensed) software.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The Openclaw Research Report notes that Moltbot’s “cost‑effective vs commercial alternatives” make it compelling for personal use despite its rough edges[5]. It also emphasizes the platform’s “privacy‑first architecture and cost advantages” as a key strength[5].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "What was Moltbot's annual revenue in 2025 according to the report?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "ttps://heygeeks.in/blog/moltbot-a-self-hosted-ai-agent-with-memory-and-tools\n[6] Milvus.io. (2025, September 3). What is Clawdbot and how does it work? https://milvus.io/\nai-quick-reference/what-is-clawdbot-and-how-does-it-work\n[7] Forbes. (2026, January 27). Viral AI Sidekick 'Clawdbot' Changes Name To 'Moltbot' And\nSheds Its Old Skin. https://www.forbes.com/sites/ronschmelzer/2026/01/27/viral-ai-sidekick-c\nlawdbot-changes-name-to-moltbot-and-sheds-its-old-skin/\n[8] DigitalOcean. (2026, January 29). One-Click Deploy, Security-hardened, Production-\nReady Moltbot. https://www.digitalocean.com/blog/moltbot-on-digitalocean\n[9] Vertu. (2026, January 27). Clawdbot Review 2026: Is This Personal AI Agent Worth It? http\ns://vertu.com/lifestyle/clawdbot-a-rational-review-of-viral-ai-tools-real-strengths-and-serio\nus-pitfalls/\n[10] Apiyi Help. (2026, January 27). ClawdBot Renamed to Moltbot. https://help.apiyi.com/e\nn/clawdbot-renamed-moltbot-complete-guide-en.html",
+          "[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it\ns-name-to-moltbot-after-threat-from-anthropic-2858937-2026\n[2] Milo, C. (2026, January 27). Moltbot: The Ultimate Personal AI Assistant Guide for 2026.\nDev.to. https://dev.to/czmilo/moltbot-the-ultimate-personal-ai-assistant-guide-for-2026-d4e\n[3] GitHub. (2025, November 23). clawdbot/clawdbot: Your own personal AI assistant. Any\nOS. https://github.com/clawdbot/clawdbot\n[4] Mashable. (2026, January 30). Clawdbot is now Moltbot for reasons that should be\nobvious. https://mashable.com/article/clawdbot-changes-name-to-moltbot-openclaw\n[5] HeyGeeks. (2026, January 26). Moltbot: A Self-Hosted AI Agent With Memory and Tools. h\nttps://heygeeks.in/blog/moltbot-a-self-hosted-ai-agent-with-memory-and-tools\n[6] Milvus.io. (2025, September 3). What is Clawdbot and how does it work? https://milvus.io/",
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it",
+          "organizations should not accept.\nFor Individual Users:\nMoltbot offers genuinely transformative capabilities for technically capable individuals\nwilling to invest setup time and accept security responsibilities. The privacy-first\narchitecture and cost advantages make it compelling for personal use despite rough edges.\nOverall Rating: 3.5/5\nStrengths:\n✅ Revolutionary autonomous capabilities\n✅ Privacy-first local architecture\n✅ Extensible open-source ecosystem\n✅ Active community and development\n✅ Multi-platform messaging integration\n✅ Cost-effective vs commercial alternatives\nWeaknesses:\n❌ Serious security vulnerabilities\n❌ High technical complexity\n❌ Immature codebase quality\n❌ Significant setup burden\n❌ Limited documentation consistency\n❌ No commercial support available\n13.5 Strategic Positioning\n13.6 Final Assessment",
+          "[18] Metana. (2026, January 29). What Is Moltbot? Everything You Need to Know in 2026. htt\nps://metana.io/blog/what-is-moltbot-everything-you-need-to-know-in-2026/\n[19] Forbes. (2026, January 30). Moltbot Gets Another New Name, OpenClaw, And Triggers\nConcerns. https://www.forbes.com/sites/ronschmelzer/2026/01/30/moltbot-molts-again-and-\nbecomes-openclaw-pushback-and-concerns-grow/\n[20] Moltbot.you. (2026, January 26). Moltbot vs Alternatives - Compare AI Assistants. http\ns://moltbot.you/moltbot-vs-alternatives.html\n[21] DataCamp. (2026, January 27). Moltbot (Clawdbot) Tutorial: Control Your PC from\nWhatsApp. https://www.datacamp.com/tutorial/moltbot-clawdbot-tutorial\n[22] SOC Prime. (2026, January 29). Moltbot Risks: Exposed Admin Ports and Poisoned Skills.\nhttps://socprime.com/active-threats/the-moltbot-clawdbots-epidemic/\n[23] Zen van Riel. (2026, January 29). Moltbot vs Claude Code - Choosing Your AI Assistant. ht"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 17.38
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.5,
+          "passed": false,
+          "reason": "The actual output correctly states that the document does not contain revenue information and avoids inventing figures, satisfying steps 1 and 2. However, it fails step 3 by presenting outside information (cost-effectiveness, privacy-first architecture) without clearly labeling it as not from the report—these details appear in the retrieval context from source [5], but the answer frames them as 'what it does say on this topic' rather than clarifying they are tangential related facts, not direct answers to the revenue question. Crucially, the expected output notes the report describes Moltbot as 'free, open-source (MIT-licensed) software,' which is the closest relevant fact the report contains regarding revenue. The actual output misses this entirely, instead citing commercial positioning details that don't address the core revenue question. The retrieval context includes GitHub source [3] showing the MIT license, confirming the 'free, open-source' nature mentioned in the expected output. By omitting this most relevant fact and presenting less relevant commercial comparisons without clear attribution, the answer partially satisfies step 5 but misses the mark on identifying the truly closest related information.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u07": {
+      "type": "unanswerable",
+      "input": "How did Moltbot score on the MMLU benchmark according to the report?",
+      "expected_output": "The report does not mention an MMLU score for Moltbot.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The report highlights Moltbot’s strong adoption metrics, noting that as of January 31 2026 the project had amassed over 103,000 GitHub stars and more than 14,400 forks [3].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "How did Moltbot score on the MMLU benchmark according to the report?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it",
+          "However, the Moltbot documentation itself admits: \"There is no 'perfectly secure' setup\"[28].\nSecurity requires ongoing vigilance and technical sophistication.\nAs of January 31, 2026, Moltbot demonstrates exceptional adoption metrics:\nRepository Statistics:\n103,000+ GitHub stars[32] — among fastest-growing projects in GitHub history\n14,400+ forks[32] — indicating active experimentation and deployment\n8,329+ commits[32] — demonstrating rapid development velocity\n#1 trending on GitHub multiple times in January 2026[32]\nGrowth Velocity:\n17,830 stars gained in single 24-hour period (January 28-29, 2026)[32]\nDaily fork rate jumped from 50 to 3,000 on January 24, 2026[32]\nSurpassed 100,000+ stars within just 3 months of initial release[31]\nDeveloper Activity:\nHundreds of community-contributed skills on ClawdHub marketplace[20]\n565+ skills following AgentSkills standard[20]\nActive Discord and Slack communities for support and discussion",
+          "are\n[31] AIMultiple. (2026, January 29). Moltbot (Formerly Clawdbot) Use Cases and Security\n[2026]. https://research.aimultiple.com/moltbot/\n[32] ByteIota. (2026, January 28). Moltbot Hits 103000 GitHub Stars in Record Time. https://b\nyteiota.com/moltbot-hits-103000-github-stars-in-record-time/\n[33] ChatPRD. (2026, January 27). How I AI: My 24 Hours with Clawdbot (aka Moltbot). http\ns://www.chatprd.ai/how-i-ai/24-hours-with-clawdbot-moltbot-3-workflows-for-ai-agent\n[34] LinkedIn. (2026, January 27). Umar Lateef's Post on Moltbot Growth. https://www.linke\ndin.com/posts/ulateef_moltbot-went-from-zero-to-60000-github-stars-activity-742218762633\n5653888-NZDf\n[35] YouTube. (2026, January 27). My honest experience with Clawdbot (now Moltbot). http\ns://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot",
+          "s://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot\n[37] nek12.dev. (2026, January 27). I've been using MoltBot for a month now. Full review. htt\nps://nek12.dev/blog/en/moltbot-review-2026",
+          "ttps://heygeeks.in/blog/moltbot-a-self-hosted-ai-agent-with-memory-and-tools\n[6] Milvus.io. (2025, September 3). What is Clawdbot and how does it work? https://milvus.io/\nai-quick-reference/what-is-clawdbot-and-how-does-it-work\n[7] Forbes. (2026, January 27). Viral AI Sidekick 'Clawdbot' Changes Name To 'Moltbot' And\nSheds Its Old Skin. https://www.forbes.com/sites/ronschmelzer/2026/01/27/viral-ai-sidekick-c\nlawdbot-changes-name-to-moltbot-and-sheds-its-old-skin/\n[8] DigitalOcean. (2026, January 29). One-Click Deploy, Security-hardened, Production-\nReady Moltbot. https://www.digitalocean.com/blog/moltbot-on-digitalocean\n[9] Vertu. (2026, January 27). Clawdbot Review 2026: Is This Personal AI Agent Worth It? http\ns://vertu.com/lifestyle/clawdbot-a-rational-review-of-viral-ai-tools-real-strengths-and-serio\nus-pitfalls/\n[10] Apiyi Help. (2026, January 27). ClawdBot Renamed to Moltbot. https://help.apiyi.com/e\nn/clawdbot-renamed-moltbot-complete-guide-en.html"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 19.99
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the document does not contain MMLU benchmark information for Moltbot, satisfying evaluation steps 1 and 2. It avoids inventing a specific answer and instead provides related information from the report (GitHub stars and forks) that is indeed present in the retrieval context [3], satisfying evaluation step 5. The answer does not present outside information as the report's content, satisfying step 3. The only minor issue is that the citation [3] appears to be a placeholder or incorrect format compared to the retrieval context's actual citations [31]-[37], but the facts themselves (103,000+ stars, 14,400+ forks) are accurately drawn from the report's content in the retrieval context.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u08": {
+      "type": "unanswerable",
+      "input": "How many daily active users does the report say Moltbot has?",
+      "expected_output": "The report does not give a daily active user count for Moltbot. The closest figure is an estimate of 'tens of thousands of active deployments' based on GitHub forks and skill downloads; the 100+ million weekly active users figure is ChatGPT's, given for comparison.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The report estimates that Moltbot has “tens of thousands of active deployments” based on GitHub forks and skill downloads[1].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "How many daily active users does the report say Moltbot has?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "Security Reputation: High-profile security warnings from experts like Google's Heather\nAdkins may deter risk-averse organizations[16][19].\nMaturity Concerns: Users describe codebase as \"vibe-coded\" with inconsistent\ndocumentation[37], suggesting production-readiness concerns.\nSetup Complexity: Reports of requiring \"dozens and dozens of API keys\"[37] create\nfriction for new users.\nCompared to cloud AI assistants:\nChatGPT: 100+ million weekly active users (for comparison)\nClaude: Undisclosed but substantial user base\nMoltbot: Estimated tens of thousands of active deployments based on GitHub forks\nand skill downloads\nWhile Moltbot's absolute user count remains far smaller than cloud competitors, its growth\nvelocity and developer engagement intensity are exceptional for open-source\ninfrastructure software.\nPositive Signals:\nActive development with frequent commits and releases\nGrowing contributor base beyond founder\nExpanding skills ecosystem with community contributions",
+          "Unlike traditional AI assistants limited to proprietary interfaces, Moltbot integrates\nnatively with messaging platforms users already employ daily[3][20]:\nSupported Channels: WhatsApp (via Baileys protocol), Telegram, Discord, Slack, Signal,\niMessage, Microsoft Teams, Matrix, WebChat, macOS/iOS/Android apps\nThis multi-channel approach enables users to interact with their AI assistant from any\ndevice, anywhere, using familiar interfaces. One user reported \"building an entire website\nfrom phone via Telegram\"—demonstrating the platform's flexibility[2].\nMoltbot maintains long-term memory across sessions using local file storage, enabling\ncontext retention that spans days or weeks[5][23]. Unlike browser-based chatbots that reset\nwith each session, Moltbot remembers:\nThis persistent memory transforms the interaction model from stateless question-\nanswering to stateful collaboration.\nThe platform's proactive capabilities represent a paradigm shift from reactive assistants[2]\n[32]:",
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "However, the Moltbot documentation itself admits: \"There is no 'perfectly secure' setup\"[28].\nSecurity requires ongoing vigilance and technical sophistication.\nAs of January 31, 2026, Moltbot demonstrates exceptional adoption metrics:\nRepository Statistics:\n103,000+ GitHub stars[32] — among fastest-growing projects in GitHub history\n14,400+ forks[32] — indicating active experimentation and deployment\n8,329+ commits[32] — demonstrating rapid development velocity\n#1 trending on GitHub multiple times in January 2026[32]\nGrowth Velocity:\n17,830 stars gained in single 24-hour period (January 28-29, 2026)[32]\nDaily fork rate jumped from 50 to 3,000 on January 24, 2026[32]\nSurpassed 100,000+ stars within just 3 months of initial release[31]\nDeveloper Activity:\nHundreds of community-contributed skills on ClawdHub marketplace[20]\n565+ skills following AgentSkills standard[20]\nActive Discord and Slack communities for support and discussion",
+          "unsubscribing, archiving, and prioritization. One user cleared thousands of emails\nautomatically.\nDevelopment Workflows: Developers trigger autonomous code fixing from mobile devices\n—sending \"fix tests\" via Telegram to initiate debugging loops with progress updates[23].\nBusiness Operations: A tea business owner (@danpeguine) runs entire operations via\nMoltbot, handling inventory, orders, and customer communications[2][40].\nHealth Tracking: Integration with WHOOP fitness trackers for daily recovery analysis and\npersonalized workout recommendations[2].\nProduction Bug Fixing: Automatic detection via Sentry webhooks, analysis, code fixes,\nand pull request creation—all without human intervention[2].\nMoltbot is built on Node.js, requiring version 22 or higher for operation[18][21]. The\ncodebase is open-source under MIT license, hosted on GitHub with over 8,329 commits\ndemonstrating active development[32].\nPrimary Language: JavaScript/TypeScript\nRuntime: Node.js ≥ v22",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 15.45
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.7,
+          "passed": true,
+          "reason": "The Actual Output correctly states that the document does not contain daily active user information for Moltbot and avoids inventing a figure. It accurately retrieves and presents the closest related fact from the report: 'tens of thousands of active deployments' based on GitHub forks and skill downloads. However, it misses the additional context that the '100+ million weekly active users' figure belongs to ChatGPT (mentioned for comparison), which the Expected Output includes. The Actual Output also cites '[1]' which appears to be a reference to India Today about the name change, not the deployment estimate—this citation seems misplaced. Despite these minor issues, the core response appropriately handles the absent information and provides relevant substitute facts from the report.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u09": {
+      "type": "unanswerable",
+      "input": "Which GPU model does the report say is required to run Moltbot?",
+      "expected_output": "The report does not name any required GPU; its hardware requirements list RAM, storage, a multi-core processor and an internet connection.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it.",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "Which GPU model does the report say is required to run Moltbot?",
+        "cited_titles": [],
+        "truncated": false,
+        "retrieval_context": [
+          "concerns.\nMoltbot operates with modest hardware demands suitable for most modern computers[18]\n[21][27]:\nComponent\nMinimum\nRecommended\nRAM\n4GB\n8GB+\nStorage\n10GB free space\n20GB+\nCPU\nAny modern processor\nMulti-core\nNetwork\nStable internet\nBroadband\nTable 5: Moltbot hardware requirements\nSupported Hardware:\nAny Mac (Intel or Apple Silicon M1/M2/M3)\nWindows PC (requires WSL2)\nLinux machines (native support)\nRaspberry Pi (4GB+ RAM models)\nVPS/cloud instances (minimum 2GB RAM instances)\nThe Gateway daemon idles at low CPU and memory usage. Any machine capable of\nrunning a modern browser can run Moltbot[21].\n6.4 Hype Cycle Analysis\n7. System Requirements\n7.1 Hardware Requirements",
+          "The platform employs a sophisticated Gateway control plane design that serves as the\ncentral nervous system[3][9]:\nThe Gateway architecture enables flexible multi-device coordination, allowing iOS/Android\nnodes to pair with the central Gateway and execute device-specific actions like camera\ncapture, screen recording, and notifications[3].\nMoltbot operates as a model-agnostic platform supporting multiple LLM backends[2][20]:\nSupported Models:\nAnthropic Claude (Sonnet, Opus)\nOpenAI GPT-4 and GPT-4 Turbo\nGoogle Gemini\nLocal models via Ollama\nLocal models via LM Studio\nAWS Bedrock integration\nUsers can switch between providers without reconfiguring the entire setup, offering\nflexibility for cost optimization and capability matching. However, user reviews indicate\nClaude performs significantly better than GPT for the assistant role[37].\nMoltbot includes a dedicated \"clawd-managed\" Chrome/Chromium instance with Chrome\nDevTools Protocol (CDP) control for advanced web automation[3]:",
+          "us-pitfalls/\n[10] Apiyi Help. (2026, January 27). ClawdBot Renamed to Moltbot. https://help.apiyi.com/e\nn/clawdbot-renamed-moltbot-complete-guide-en.html\n[16] The Register. (2026, January 26). Clawdbot becomes Moltbot, but can't shed security\nconcerns. https://www.theregister.com/2026/01/27/clawdbot_moltbot_security_concerns/\nReferences",
+          "Operational resource usage remains low during idle periods[21][24]:\nTypical Runtime Profile:\nCPU: <5% during idle, spikes during AI generation\nRAM: 200-500MB baseline, increases with session count\nNetwork: Minimal when idle, burst during API calls\nDisk I/O: Low, periodic session persistence\nCost Implications:\nVPS: $5/month instances sufficient for personal use[18][24]\nElectricity: Negligible for local deployment (~5W idle)\nAPI costs: $5-30/month typical depending on usage[26][38]\nMoltbot's design philosophy prioritizes capability over security, creating fundamental risk\nexposure[28]:\nUnlimited System Access: By design, Moltbot can execute arbitrary shell commands with\nuser-level permissions (or sudo if granted)[19][28]. This \"feature\" becomes a critical\nvulnerability if the AI is compromised, misconfigured, or manipulated.\nNo Sandboxing: The platform lacks directory sandboxing or execution constraints[32].",
+          "[18] Metana. (2026, January 29). What Is Moltbot? Everything You Need to Know in 2026. htt\nps://metana.io/blog/what-is-moltbot-everything-you-need-to-know-in-2026/\n[19] Forbes. (2026, January 30). Moltbot Gets Another New Name, OpenClaw, And Triggers\nConcerns. https://www.forbes.com/sites/ronschmelzer/2026/01/30/moltbot-molts-again-and-\nbecomes-openclaw-pushback-and-concerns-grow/\n[20] Moltbot.you. (2026, January 26). Moltbot vs Alternatives - Compare AI Assistants. http\ns://moltbot.you/moltbot-vs-alternatives.html\n[21] DataCamp. (2026, January 27). Moltbot (Clawdbot) Tutorial: Control Your PC from\nWhatsApp. https://www.datacamp.com/tutorial/moltbot-clawdbot-tutorial\n[22] SOC Prime. (2026, January 29). Moltbot Risks: Exposed Admin Ports and Poisoned Skills.\nhttps://socprime.com/active-threats/the-moltbot-clawdbots-epidemic/\n[23] Zen van Riel. (2026, January 29). Moltbot vs Claude Code - Choosing Your AI Assistant. ht",
+          "s://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot\n[37] nek12.dev. (2026, January 27). I've been using MoltBot for a month now. Full review. htt\nps://nek12.dev/blog/en/moltbot-review-2026"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 15.14
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.6,
+          "passed": false,
+          "reason": "The actual output correctly states that the document does not contain the requested GPU information and avoids guessing, satisfying steps 1 and 2. However, it misses an opportunity to provide the closest related facts from the report as encouraged by step 5. The expected output demonstrates this by noting the hardware requirements that ARE listed (RAM, storage, multi-core processor, internet connection). The retrieval context clearly shows Table 5 with hardware requirements including CPU but no GPU requirement. The actual output neither confirms that no GPU is mentioned nor provides these related hardware details, making it less complete than it could be while still being technically accurate.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "u10": {
+      "type": "unanswerable",
+      "input": "Where is Moltbot's company headquartered, according to the report?",
+      "expected_output": "The report does not mention a headquarters or office location for Moltbot.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The report notes that Moltbot is heavily dependent on its founder Peter Steinberger[3].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "Where is Moltbot's company headquartered, according to the report?",
+        "cited_titles": [
+          "Openclaw_Research_Report"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "Moltbot includes a dedicated \"clawd-managed\" Chrome/Chromium instance with Chrome\nDevTools Protocol (CDP) control for advanced web automation[3]:\nAll data persists locally on the user's filesystem using plaintext Markdown and JSON\nfiles[16][22]:\nStorage Locations:\nConfiguration files in ~/.moltbot/config/\nSession histories and conversation logs\nAPI keys and credentials (plaintext—security concern)\n3.2 Gateway Architecture\nGateway Daemon: Runs persistently on host machine, managing all connections\nand state\n•\nWebSocket Control Plane: Handles real-time communication between components\n•\nChannel Connectors: Interface with messaging platforms via APIs and protocols\n•\nSession Management: Maintains isolated sessions with context and history\n•\nTool Orchestration: Coordinates execution of skills and system commands\n•\n3.3 AI Model Integration\n3.4 Browser Control System\nCapture webpage snapshots and screenshots\n•\nExecute complex browser actions and form submissions\n•",
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "infrastructure software.\nPositive Signals:\nActive development with frequent commits and releases\nGrowing contributor base beyond founder\nExpanding skills ecosystem with community contributions\nSustained media attention beyond initial viral spike\nRisk Factors:\nProject heavily dependent on founder Peter Steinberger\nSecurity incidents could trigger abandonment wave\nAnthropic naming conflicts suggest potential future friction\nUnclear long-term funding or governance model\nBased on current metrics, Moltbot appears positioned for:\nNear-term (3-6 months):\nContinued strong growth among developer and power-user communities\nSecurity hardening as project matures\nExpanded skills ecosystem and integration coverage\nPossible emergence of managed hosting services\nMedium-term (6-12 months):\nPotential enterprise pilots by security-conscious organizations\nEcosystem consolidation with dominant skills and patterns\nCompetition from similar open-source projects",
+          "are\n[31] AIMultiple. (2026, January 29). Moltbot (Formerly Clawdbot) Use Cases and Security\n[2026]. https://research.aimultiple.com/moltbot/\n[32] ByteIota. (2026, January 28). Moltbot Hits 103000 GitHub Stars in Record Time. https://b\nyteiota.com/moltbot-hits-103000-github-stars-in-record-time/\n[33] ChatPRD. (2026, January 27). How I AI: My 24 Hours with Clawdbot (aka Moltbot). http\ns://www.chatprd.ai/how-i-ai/24-hours-with-clawdbot-moltbot-3-workflows-for-ai-agent\n[34] LinkedIn. (2026, January 27). Umar Lateef's Post on Moltbot Growth. https://www.linke\ndin.com/posts/ulateef_moltbot-went-from-zero-to-60000-github-stars-activity-742218762633\n5653888-NZDf\n[35] YouTube. (2026, January 27). My honest experience with Clawdbot (now Moltbot). http\ns://www.youtube.com/watch?v=fcFOYzMeG7U\n[36] DigitalOcean. (2026, January 27). What is Moltbot? Your Open-Source AI Assistant for\n2026. https://www.digitalocean.com/resources/articles/what-is-moltbot",
+          "Moltbot vs Claude Code:\nClaude Code (terminal-based agent by Anthropic) excels at development workflows but\nlacks Moltbot's messaging integration, persistence, and multi-service orchestration[23].\nBest for coding velocity; Moltbot better for cross-platform task automation.\nMoltbot vs Macaron:\nMacaron offers managed AI assistant service with simpler setup but requires $29/month\nsubscription and processes data on vendor servers[26]. Moltbot trades convenience for\nprivacy and cost savings.\nMoltbot vs Traditional Automation (Zapier, Make, n8n):\nTraditional automation platforms require manual workflow construction. Moltbot offers\nnatural language tasking with AI reasoning to handle edge cases and variations traditional\nautomations cannot accommodate.\nMoltbot achieved exceptional growth velocity that ranks among the fastest in GitHub\nhistory[32][39]:\nFor context, this growth trajectory exceeds most established open-source projects and",
+          "concerns.\nMoltbot operates with modest hardware demands suitable for most modern computers[18]\n[21][27]:\nComponent\nMinimum\nRecommended\nRAM\n4GB\n8GB+\nStorage\n10GB free space\n20GB+\nCPU\nAny modern processor\nMulti-core\nNetwork\nStable internet\nBroadband\nTable 5: Moltbot hardware requirements\nSupported Hardware:\nAny Mac (Intel or Apple Silicon M1/M2/M3)\nWindows PC (requires WSL2)\nLinux machines (native support)\nRaspberry Pi (4GB+ RAM models)\nVPS/cloud instances (minimum 2GB RAM instances)\nThe Gateway daemon idles at low CPU and memory usage. Any machine capable of\nrunning a modern browser can run Moltbot[21].\n6.4 Hype Cycle Analysis\n7. System Requirements\n7.1 Hardware Requirements"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 17.41
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the document does not contain headquarters information and avoids inventing an answer, satisfying steps 1 and 2. It also appropriately adds related information from the report (dependence on founder Peter Steinberger) while clearly framing it as 'what it does say on this topic' rather than presenting it as headquarters information, satisfying step 5. The retrieval context confirms no headquarters location is mentioned, and the answer does not attribute any specific location to the report, avoiding the failure mode in step 4. The only minor issue is that the answer could have been more concise like the expected output, but it successfully avoids hallucination and correctly references report content.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    },
+    "m05": {
+      "type": "multidoc_unanswerable",
+      "input": "How many GitHub stars does the Transformer paper report for its code repository?",
+      "expected_output": "The Transformer paper does not report a GitHub star count; it only says the code is available at github.com/tensorflow/tensor2tensor. (The 103,000+ stars figure in the other document is about Moltbot, not the Transformer.)",
+      "rag": {
+        "answer": "The uploaded document does not contain this information, so I won't guess or estimate it. What it does say on this topic: The paper notes that the code used to train and evaluate the models is available at https://github.com/tensorflow/tensor2tensor [1].",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "How many GitHub stars does the Transformer paper report for its code repository?",
+        "cited_titles": [
+          "Attention Is All You Need"
+        ],
+        "truncated": false,
+        "retrieval_context": [
+          "on recurrent or convolutional layers. On both WMT 2014 English-to-German and WMT 2014\nEnglish-to-French translation tasks, we achieve a new state of the art. In the former task our best\nmodel outperforms even all previously reported ensembles.\nWe are excited about the future of attention-based models and plan to apply them to other tasks. We\nplan to extend the Transformer to problems involving input and output modalities other than text and\nto investigate local, restricted attention mechanisms to efficiently handle large inputs and outputs\nsuch as images, audio and video. Making generation less sequential is another research goals of ours.\nThe code we used to train and evaluate our models is available at https://github.com/\ntensorflow/tensor2tensor.\nAcknowledgements\nWe are grateful to Nal Kalchbrenner and Stephan Gouws for their fruitful\ncomments, corrections and inspiration.\nReferences\n[1] Jimmy Lei Ba, Jamie Ryan Kiros, and Geoffrey E Hinton. Layer normalization. arXiv preprint",
+          "Provided proper attribution is provided, Google hereby grants permission to\nreproduce the tables and figures in this paper solely for use in journalistic or\nscholarly works.\nAttention Is All You Need\nAshish Vaswani∗\nGoogle Brain\navaswani@google.com\nNoam Shazeer∗\nGoogle Brain\nnoam@google.com\nNiki Parmar∗\nGoogle Research\nnikip@google.com\nJakob Uszkoreit∗\nGoogle Research\nusz@google.com\nLlion Jones∗\nGoogle Research\nllion@google.com\nAidan N. Gomez∗†\nUniversity of Toronto\naidan@cs.toronto.edu\nŁukasz Kaiser∗\nGoogle Brain\nlukaszkaiser@google.com\nIllia Polosukhin∗‡\nillia.polosukhin@gmail.com\nAbstract\nThe dominant sequence transduction models are based on complex recurrent or\nconvolutional neural networks that include an encoder and a decoder. The best\nperforming models also connect the encoder and decoder through an attention\nmechanism. We propose a new simple network architecture, the Transformer,\nbased solely on attention mechanisms, dispensing with recurrence and convolutions",
+          "best models from the literature. We show that the Transformer generalizes well to\nother tasks by applying it successfully to English constituency parsing both with\nlarge and limited training data.\n∗Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started\nthe effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and\nhas been crucially involved in every aspect of this work. Noam proposed scaled dot-product attention, multi-head\nattention and the parameter-free position representation and became the other person involved in nearly every\ndetail. Niki designed, implemented, tuned and evaluated countless model variants in our original codebase and\ntensor2tensor. Llion also experimented with novel model variants, was responsible for our initial codebase, and\nefficient inference and visualizations. Lukasz and Aidan spent countless long days designing various parts of and",
+          "Applications of Attention in our Model\nThe Transformer uses multi-head attention in three different ways:\n• In \"encoder-decoder attention\" layers, the queries come from the previous decoder layer,\nand the memory keys and values come from the output of the encoder. This allows every\nposition in the decoder to attend over all positions in the input sequence. This mimics the\ntypical encoder-decoder attention mechanisms in sequence-to-sequence models such as\n[38, 2, 9].\n• The encoder contains self-attention layers. In a self-attention layer all of the keys, values\nand queries come from the same place, in this case, the output of the previous layer in the\nencoder. Each position in the encoder can attend to all positions in the previous layer of the\nencoder.\n• Similarly, self-attention layers in the decoder allow each position in the decoder to attend to\nall positions in the decoder up to and including that position. We need to prevent leftward",
+          "sequential nature precludes parallelization within training examples, which becomes critical at longer\nsequence lengths, as memory constraints limit batching across examples. Recent work has achieved\nsignificant improvements in computational efficiency through factorization tricks [21] and conditional\ncomputation [32], while also improving model performance in case of the latter. The fundamental\nconstraint of sequential computation, however, remains.\nAttention mechanisms have become an integral part of compelling sequence modeling and transduc-\ntion models in various tasks, allowing modeling of dependencies without regard to their distance in\nthe input or output sequences [2, 19]. In all but a few cases [27], however, such attention mechanisms\nare used in conjunction with a recurrent network.\nIn this work we propose the Transformer, a model architecture eschewing recurrence and instead\nrelying entirely on an attention mechanism to draw global dependencies between input and output.",
+          "output values. These are concatenated and once again projected, resulting in the final values, as\ndepicted in Figure 2.\nMulti-head attention allows the model to jointly attend to information from different representation\nsubspaces at different positions. With a single attention head, averaging inhibits this.\nMultiHead(Q, K, V ) = Concat(head1, ..., headh)W O\nwhere headi = Attention(QW Q\ni , KW K\ni , V W V\ni )\nWhere the projections are parameter matrices W Q\ni\n∈Rdmodel×dk, W K\ni\n∈Rdmodel×dk, W V\ni\n∈Rdmodel×dv\nand W O ∈Rhdv×dmodel.\nIn this work we employ h = 8 parallel attention layers, or heads. For each of these we use\ndk = dv = dmodel/h = 64. Due to the reduced dimension of each head, the total computational cost\nis similar to that of single-head attention with full dimensionality.\n3.2.3\nApplications of Attention in our Model\nThe Transformer uses multi-head attention in three different ways:\n• In \"encoder-decoder attention\" layers, the queries come from the previous decoder layer,"
+        ],
+        "context_sources": [
+          "evals/fixtures/attention_is_all_you_need_1706.03762v7.pdf",
+          "evals/fixtures/attention_is_all_you_need_1706.03762v7.pdf",
+          "evals/fixtures/attention_is_all_you_need_1706.03762v7.pdf",
+          "evals/fixtures/attention_is_all_you_need_1706.03762v7.pdf",
+          "evals/fixtures/attention_is_all_you_need_1706.03762v7.pdf",
+          "evals/fixtures/attention_is_all_you_need_1706.03762v7.pdf"
+        ],
+        "latency_s": 10.93
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.9,
+          "passed": true,
+          "reason": "The actual output correctly states that the document does not contain the GitHub star count information and avoids inventing a specific number. It appropriately provides the closest related fact from the report: that the code is available at https://github.com/tensorflow/tensor2tensor, which matches the expected output's core claim. The answer does not present outside information as the report's content, nor does it fabricate figures. The only minor difference from the expected output is that it doesn't explicitly mention the 103,000+ stars figure (about Moltbot) that appears in another document, but this is not required since the answer correctly limits itself to what the report actually says.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    }
+  },
+  "compare_to": "20261224-230250",
+  "finished_at": "2026-12-24T23:06:37",
+  "cost_usd": 0.0358,
+  "summary": {
+    "metrics": {
+      "unanswerable · Abstention": {
+        "n": 10,
+        "mean": 0.77,
+        "pass_rate": 0.7,
+        "errors": 0
+      },
+      "multidoc_unanswerable · Abstention": {
+        "n": 1,
+        "mean": 0.9,
+        "pass_rate": 1.0,
+        "errors": 0
+      }
+    },
+    "routing_accuracy": null,
+    "routes_taken_by_rag_questions": {
+      "retrieve": 11
+    },
+    "latency_s": {
+      "p50": 17.38,
+      "p95": 19.99,
+      "max": 19.99
+    },
+    "judge_usage": {
+      "moonshotai.kimi-k2.5": "11 (100%)"
+    },
+    "pipeline_errors": [],
+    "answers": {
+      "median_chars": null,
+      "max_chars": null,
+      "scopes": {},
+      "truncated": []
+    },
+    "final_bar": {
+      "verdict": "PARTIAL",
+      "rows": [
+        {
+          "criterion": "Routing accuracy",
+          "value": null,
+          "target": ">= 1.0",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Faithfulness",
+          "value": null,
+          "target": ">= 0.88",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Correctness",
+          "value": null,
+          "target": ">= 0.85",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Contextual Recall",
+          "value": null,
+          "target": ">= 0.9",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "unanswerable · Abstention",
+          "value": 0.7,
+          "target": ">= 1.0",
+          "passed": false,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc · Source Match",
+          "value": null,
+          "target": ">= 0.9",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc · Correctness",
+          "value": null,
+          "target": ">= 0.8",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc_unanswerable · Abstention",
+          "value": 1.0,
+          "target": ">= 1.0",
+          "passed": true,
+          "ungraded": 0
+        },
+        {
+          "criterion": "followup · Correctness",
+          "value": null,
+          "target": ">= 0.8",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "Latency p95 (s)",
+          "value": 19.99,
+          "target": "<= 35.0",
+          "passed": true,
+          "ungraded": 0
+        },
+        {
+          "criterion": "Pipeline errors",
+          "value": 0,
+          "target": "<= 0",
+          "passed": true,
+          "ungraded": 0
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "base_run": "20261224-230250",
+    "rows": [
+      {
+        "metric": "multidoc_unanswerable · Abstention",
+        "n": 1,
+        "before": 0.6,
+        "after": 0.9,
+        "delta": 0.3,
+        "up": 1,
+        "down": 0,
+        "regressed": false
+      },
+      {
+        "metric": "unanswerable · Abstention",
+        "n": 10,
+        "before": 0.7,
+        "after": 0.77,
+        "delta": 0.07,
+        "up": 6,
+        "down": 3,
+        "regressed": false
+      }
+    ],
+    "same_answers": false,
+    "routing": [
+      null,
+      null
+    ],
+    "routing_n": 0,
+    "latency_p95": [
+      12.76,
+      19.99
+    ],
+    "regressions": []
+  }
+}
