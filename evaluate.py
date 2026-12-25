@@ -35,6 +35,7 @@ Usage
     python evaluate.py --resume <run-id>     # continue an interrupted run
     python evaluate.py --strict-judge        # never fall back from the primary judge
     python evaluate.py --regrade <run-id>    # re-grade a run's stored answers with today's judge
+    python evaluate.py --regrade <run-id> --metrics Faithfulness   # ... only that metric
                                              # (no new answers; makes old runs comparable)
     python evaluate.py --compare <run-id>    # add a paired before/after table + regression gate
 
@@ -279,6 +280,25 @@ ABSTENTION_STEPS = [
 ]
 
 
+class RawContextFaithfulness(FaithfulnessMetric):
+    """Faithfulness that checks each claim against the retrieved chunks themselves.
+
+    DeepEval's FaithfulnessMetric first has the judge condense the context into a list of
+    "truths", then checks the claims against that list only. With 8-10 chunks (~9,000
+    characters) the list drops facts, and every claim about a dropped fact comes back "idk"
+    (counted as unfaithful with penalize_ambiguous_claims). Phase 5, step 3: in the phase 4
+    answers "newstest2014" (m01), "India Today"/"Mashable" (m04) and the VPN/VLAN/backup
+    advice (g26, scored 0.00) were all in the chunks; checked against the raw chunks g26
+    scored 0.89, g25 0.33 -> 0.83, m01 0.50 -> 1.00. This also saves one judge call per answer.
+    """
+
+    def _generate_truths(self, retrieval_context, multimodal):
+        return list(retrieval_context)
+
+    async def _a_generate_truths(self, retrieval_context, multimodal):
+        return list(retrieval_context)
+
+
 def build_metrics(case_type: str, strict: bool) -> dict:
     """Fresh metric objects (DeepEval metrics hold per-run state) with their own judge."""
     j = lambda: FallbackJudge(strict)  # noqa: E731
@@ -286,7 +306,8 @@ def build_metrics(case_type: str, strict: bool) -> dict:
     # By default DeepEval counts a claim the context does not mention ("idk") as faithful, so
     # an invented figure scores 1.0 unless the context contradicts it. A RAG answer must be
     # supported by its context, so unsupported claims are penalized too.
-    faithfulness = lambda: FaithfulnessMetric(model=j(), penalize_ambiguous_claims=True, **common)  # noqa: E731
+    # faithfulness = lambda: FaithfulnessMetric(model=j(), penalize_ambiguous_claims=True, **common)  # before phase 5
+    faithfulness = lambda: RawContextFaithfulness(model=j(), penalize_ambiguous_claims=True, **common)  # noqa: E731
     correctness = lambda: GEval(  # noqa: E731
         name="Correctness", model=j(), evaluation_steps=CORRECTNESS_STEPS,
         evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
@@ -337,8 +358,8 @@ def judge_sanity_check(strict: bool) -> None:
                                     "for $40 million.")
     scores, metrics = [], []
     for tc in (good, bad):
-        m = FaithfulnessMetric(model=FallbackJudge(strict), async_mode=False, include_reason=False,
-                               penalize_ambiguous_claims=True)
+        m = RawContextFaithfulness(model=FallbackJudge(strict), async_mode=False, include_reason=False,
+                                   penalize_ambiguous_claims=True)
         m.measure(tc)
         scores.append(m.score)
         metrics.append(m)
@@ -641,14 +662,27 @@ def _median_of(n: int, metric, tc, judge) -> dict:
             "repeats": [g[0] for g in grades]}
 
 
+def _labelled_context(rag: dict) -> list[str]:
+    """Chunks headed by the document they come from, as the answer writer sees them
+    ("[1] Openclaw Research Report, p. 3"). Without it, Faithfulness marked "the Openclaw
+    Research Report notes…" unsupported (g04, phase 5 step 3): the title was not in the text."""
+    chunks, srcs = rag["retrieval_context"], rag.get("context_sources") or []
+    if len(srcs) != len(chunks):
+        return chunks
+    label = lambda s: s if str(s).startswith("http") else Path(str(s)).stem.replace("_", " ")  # noqa: E731
+    return [f"(Source: {label(s)})\n{c}" if s else c for c, s in zip(chunks, srcs)]
+
+
 def score_metric(case: dict, name: str, metric) -> dict:
+    context = (_labelled_context(case["rag"]) if name == "Faithfulness"
+               else case["rag"]["retrieval_context"])
     tc = LLMTestCase(
         input=judge_input(case),
         actual_output=case["rag"]["answer"],
         expected_output=case.get("expected_output"),
         # DeepEval rejects an empty list; a direct_answer route retrieves nothing, which
         # the context metrics should then score as a failure, not crash on.
-        retrieval_context=case["rag"]["retrieval_context"] or ["(no context retrieved)"],
+        retrieval_context=context or ["(no context retrieved)"],
     )
     judge = metric.model
     try:
@@ -797,6 +831,9 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
     if run["config"].get("regraded_from"):
         lines.append(f"- answers re-used from run `{run['config']['regraded_from']}` "
                      f"(commit `{run['config'].get('answers_commit')}`); only the grading is new")
+        if run["config"].get("regraded_metrics"):
+            lines.append(f"- re-graded metrics: {', '.join(run['config']['regraded_metrics'])}; "
+                         "the other grades are copied from the source run")
     lines.append("")
     bar = s.get("final_bar")
     if bar:
@@ -918,9 +955,13 @@ def regrade_run(source_id: str, args) -> dict:
     run["config"]["testset_hash"] = source["config"]["testset_hash"]
     run["session_id"] = source["session_id"]
     run["routing"] = source.get("routing")
+    run["config"]["regraded_metrics"] = sorted(args.metrics) if args.metrics else None
     for cid, c in source["cases"].items():
         if c.get("rag"):
             run["cases"][cid] = {k: c[k] for k in ("type", "input", "expected_output", "rag") if k in c}
+            if args.metrics:  # re-grade only these; copy the source run's other grades
+                run["cases"][cid]["metrics"] = {n: m for n, m in (c.get("metrics") or {}).items()
+                                                if n not in args.metrics}
             for k in ("turns", "expected_source"):
                 if k in c:
                     run["cases"][cid][k] = c[k]
@@ -948,6 +989,9 @@ def main() -> None:
     p.add_argument("--skip-sanity-check", action="store_true")
     p.add_argument("--regrade", metavar="RUN_ID",
                    help="new run that re-grades RUN_ID's stored answers with the current judge")
+    p.add_argument("--metrics", metavar="NAME,NAME",
+                   help="with --regrade: re-grade only these metrics (e.g. Faithfulness) and copy "
+                        "the source run's other grades")
     p.add_argument("--compare", metavar="RUN_ID",
                    help="compare this run with RUN_ID (paired) and apply the regression gate")
     args = p.parse_args()
@@ -965,6 +1009,9 @@ def main() -> None:
         stored = json.loads((RUNS_DIR / args.resume / "run.json").read_text(encoding="utf-8"))
         args.ids = ",".join(stored["config"].get("ids") or []) or None
     args.ids = parse_ids(args.ids)
+    args.metrics = {m.strip() for m in args.metrics.split(",") if m.strip()} if args.metrics else None
+    if args.metrics and not args.regrade:
+        sys.exit("--metrics only works with --regrade")
     if args.ids is not None and args.only is None:
         has_routing = any(i.startswith("r") for i in args.ids)
         has_rag = any(not i.startswith("r") for i in args.ids)
