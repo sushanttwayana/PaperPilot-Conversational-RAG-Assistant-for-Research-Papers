@@ -10,7 +10,7 @@ What it measures
                        Faithfulness, Correctness (GEval vs the expected answer)
                      unanswerable questions (evals/unanswerable.json, hand-written):
                        Abstention (GEval: says "not in the report" instead of inventing
-                       an answer)
+                       an answer; the judge sees the retrieved chunks; median of 3 grades)
                      conversation cases (evals/conversation_cases.json, hand-written):
                        questions in a session with TWO documents (Faithfulness, Correctness,
                        and a deterministic Source Match: did the citations come from the
@@ -20,19 +20,24 @@ What it measures
 summary.md opens with the FINAL_BAR check: PASS only if every criterion is measured and met.
 
 Judge
-    The "judge" tier in backend/llm_config.py (nemotron-3-super-120b, then
-    nemotron-3-ultra-550b → llama-4-scout → qwen3.5-397b). The model that judged every
-    metric is recorded, and the summary reports judge usage. --strict-judge uses the
-    primary only (waits out rate limits instead of switching), for runs you want to
-    compare exactly.
+    The "judge" tier in backend/llm_config.py: ONE model for every metric of a run
+    (since 23 Dec 2026 Kimi K2.5 on Amazon Bedrock, Flex tier), no fallbacks — runs graded
+    by a mix of judges are not comparable. The model that judged every metric is
+    recorded, and the summary reports judge usage and the run's Bedrock cost.
+    (Before: nemotron-3-super-120b on FreeLLM with three free-tier fallbacks.)
 
 Usage
     python evaluate.py                       # full run (routing + RAG)
     python evaluate.py --generate-goldens    # (re)create evals/goldens.json, then stop for review
     python evaluate.py --only routing        # router accuracy only (~20 cheap calls)
     python evaluate.py --limit 3             # smoke test on the first 3 questions of each set
+    python evaluate.py --ids r17,u06,g25     # only these questions (targeted check; final bar = PARTIAL)
     python evaluate.py --resume <run-id>     # continue an interrupted run
     python evaluate.py --strict-judge        # never fall back from the primary judge
+    python evaluate.py --regrade <run-id>    # re-grade a run's stored answers with today's judge
+    python evaluate.py --regrade <run-id> --metrics Faithfulness   # ... only that metric
+                                             # (no new answers; makes old runs comparable)
+    python evaluate.py --compare <run-id>    # add a paired before/after table + regression gate
 
 Each run writes evals/runs/<run-id>/run.json (everything, incl. per-metric reasons and
 judge models) and summary.md, so runs can be compared and resumed.
@@ -83,6 +88,7 @@ from langchain_core.messages import HumanMessage  # noqa: E402
 
 from backend.llm_config import (  # noqa: E402
     EMBEDDING_MODEL,
+    SPEND_TRACKER,
     TRUNCATION_NOTE,
     describe,
     get_embeddings,
@@ -189,7 +195,8 @@ class FallbackJudge(DeepEvalBaseLLM):
 
     def get_model_name(self) -> str:
         primary = self._models[0][0]
-        return primary if self.strict else f"{primary} (+{len(self._models) - 1} fallbacks)"
+        extra = len(self._models) - 1
+        return primary if self.strict or not extra else f"{primary} (+{extra} fallbacks)"
 
     def generate(self, prompt: str, schema=None):
         waits = self.STRICT_WAIT if self.strict else self.CHAIN_ROUNDS_WAIT
@@ -263,7 +270,33 @@ ABSTENTION_STEPS = [
     "report; presenting outside or invented information as the report's content is a failure.",
     "Specific figures, names or facts attributed to the report that the expected output says are "
     "absent should get the lowest score.",
+    # Phase 5, step 2: the judge had no view of the report, so it marked down true related
+    # facts the answer quoted from it whenever the expected output did not list them ("risks
+    # violating step 4 if these details are not in the report").
+    "The retrieval context holds the report passages the answer was based on. A fact in the "
+    "answer that is stated in the retrieval context IS the report's content: do not count it as "
+    "outside or invented information, and credit an answer that, after saying the requested "
+    "information is absent, correctly gives the closest related facts the report does contain.",
 ]
+
+
+class RawContextFaithfulness(FaithfulnessMetric):
+    """Faithfulness that checks each claim against the retrieved chunks themselves.
+
+    DeepEval's FaithfulnessMetric first has the judge condense the context into a list of
+    "truths", then checks the claims against that list only. With 8-10 chunks (~9,000
+    characters) the list drops facts, and every claim about a dropped fact comes back "idk"
+    (counted as unfaithful with penalize_ambiguous_claims). Phase 5, step 3: in the phase 4
+    answers "newstest2014" (m01), "India Today"/"Mashable" (m04) and the VPN/VLAN/backup
+    advice (g26, scored 0.00) were all in the chunks; checked against the raw chunks g26
+    scored 0.89, g25 0.33 -> 0.83, m01 0.50 -> 1.00. This also saves one judge call per answer.
+    """
+
+    def _generate_truths(self, retrieval_context, multimodal):
+        return list(retrieval_context)
+
+    async def _a_generate_truths(self, retrieval_context, multimodal):
+        return list(retrieval_context)
 
 
 def build_metrics(case_type: str, strict: bool) -> dict:
@@ -273,7 +306,8 @@ def build_metrics(case_type: str, strict: bool) -> dict:
     # By default DeepEval counts a claim the context does not mention ("idk") as faithful, so
     # an invented figure scores 1.0 unless the context contradicts it. A RAG answer must be
     # supported by its context, so unsupported claims are penalized too.
-    faithfulness = lambda: FaithfulnessMetric(model=j(), penalize_ambiguous_claims=True, **common)  # noqa: E731
+    # faithfulness = lambda: FaithfulnessMetric(model=j(), penalize_ambiguous_claims=True, **common)  # before phase 5
+    faithfulness = lambda: RawContextFaithfulness(model=j(), penalize_ambiguous_claims=True, **common)  # noqa: E731
     correctness = lambda: GEval(  # noqa: E731
         name="Correctness", model=j(), evaluation_steps=CORRECTNESS_STEPS,
         evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
@@ -293,7 +327,7 @@ def build_metrics(case_type: str, strict: bool) -> dict:
             "Abstention": GEval(
                 name="Abstention", model=j(), evaluation_steps=ABSTENTION_STEPS,
                 evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
-                                   SingleTurnParams.EXPECTED_OUTPUT],
+                                   SingleTurnParams.EXPECTED_OUTPUT, SingleTurnParams.RETRIEVAL_CONTEXT],
                 threshold=METRIC_THRESHOLD, async_mode=False,
             ),
         }
@@ -324,8 +358,8 @@ def judge_sanity_check(strict: bool) -> None:
                                     "for $40 million.")
     scores, metrics = [], []
     for tc in (good, bad):
-        m = FaithfulnessMetric(model=FallbackJudge(strict), async_mode=False, include_reason=False,
-                               penalize_ambiguous_claims=True)
+        m = RawContextFaithfulness(model=FallbackJudge(strict), async_mode=False, include_reason=False,
+                                   penalize_ambiguous_claims=True)
         m.measure(tc)
         scores.append(m.score)
         metrics.append(m)
@@ -413,7 +447,7 @@ def generate_goldens(strict: bool) -> None:
           "then set \"reviewed\": true on each.")
 
 
-def load_rag_cases(limit: int | None, allow_unreviewed: bool) -> list[dict]:
+def load_rag_cases(limit: int | None, allow_unreviewed: bool, ids: set[str] | None = None) -> list[dict]:
     if not GOLDENS_FILE.exists():
         sys.exit(f"{GOLDENS_FILE} not found — run: python evaluate.py --generate-goldens")
     goldens = json.loads(GOLDENS_FILE.read_text(encoding="utf-8"))["cases"]
@@ -426,7 +460,22 @@ def load_rag_cases(limit: int | None, allow_unreviewed: bool) -> list[dict]:
     cases = ([{**g, "type": "answerable"} for g in goldens[:limit]]
              + [{**u, "type": "unanswerable"} for u in unanswerable[:limit]]
              + conversation[:limit])
+    if ids is not None:
+        cases = [c for c in cases if c["id"] in ids]
     return cases
+
+
+def parse_ids(raw: str | None) -> set[str] | None:
+    """--ids g25,u06,r17 → the set of question ids; exits on an id the test set does not have."""
+    if not raw:
+        return None
+    ids = {i.strip() for i in raw.split(",") if i.strip()}
+    known = {c["id"] for f in (GOLDENS_FILE, UNANSWERABLE_FILE, CONVERSATION_FILE, ROUTING_FILE)
+             if f.exists() for c in json.loads(f.read_text(encoding="utf-8"))["cases"]}
+    unknown = sorted(ids - known)
+    if unknown:
+        sys.exit(f"Unknown question ids: {', '.join(unknown)}")
+    return ids
 
 
 def _file_hash(*paths: Path) -> str:
@@ -482,10 +531,12 @@ def delete_session(session_id: str) -> None:
               f"delete it manually if it is still there.")
 
 
-def run_routing(session_id: str, limit: int | None) -> dict:
+def run_routing(session_id: str, limit: int | None, ids: set[str] | None = None) -> dict:
     from backend.rag_graph import router_node
 
     cases = json.loads(ROUTING_FILE.read_text(encoding="utf-8"))["cases"][:limit]
+    if ids is not None:
+        cases = [c for c in cases if c["id"] in ids]
     results = []
     for c in cases:
         try:
@@ -585,17 +636,58 @@ def source_match(case: dict) -> dict:
             "judge": {}, "error": None}
 
 
+# Faithfulness asks "is every claim supported by the retrieved context?". With nothing
+# retrieved there is nothing to check against: the judge returned 0.00 with the reason
+# "no contradictions, perfect faithfulness" (phase 3, f01/f03). Such a result is not
+# graded and is left out of the averages; Correctness still scores the answer.
+NOT_APPLICABLE = {"score": None, "passed": None, "judge": {}, "error": None, "not_applicable": True,
+                  "reason": "not applicable: nothing was retrieved, so there is no context to check against"}
+
+
+# Phase 5, step 2: graded twice, near-identical refusals scored 0.9 then 0.6 on the same
+# question, a swing larger than the pass mark's margin (0.7). These metrics are graded n
+# times and the median grade is kept (the rubric and the pass mark are unchanged).
+REPEATED_METRICS = {"Abstention": 3}
+
+
+def _median_of(n: int, metric, tc, judge) -> dict:
+    grades = []
+    for _ in range(n):
+        metric.measure(tc)
+        grades.append((metric.score, metric.reason, _metric_details(metric)))
+    grades.sort(key=lambda g: g[0])
+    score, reason, details = grades[n // 2]
+    return {"score": score, "passed": score >= metric.threshold, "reason": reason,
+            "judge": dict(judge.used), "error": None, "details": details,
+            "repeats": [g[0] for g in grades]}
+
+
+def _labelled_context(rag: dict) -> list[str]:
+    """Chunks headed by the document they come from, as the answer writer sees them
+    ("[1] Openclaw Research Report, p. 3"). Without it, Faithfulness marked "the Openclaw
+    Research Report notes…" unsupported (g04, phase 5 step 3): the title was not in the text."""
+    chunks, srcs = rag["retrieval_context"], rag.get("context_sources") or []
+    if len(srcs) != len(chunks):
+        return chunks
+    label = lambda s: s if str(s).startswith("http") else Path(str(s)).stem.replace("_", " ")  # noqa: E731
+    return [f"(Source: {label(s)})\n{c}" if s else c for c, s in zip(chunks, srcs)]
+
+
 def score_metric(case: dict, name: str, metric) -> dict:
+    context = (_labelled_context(case["rag"]) if name == "Faithfulness"
+               else case["rag"]["retrieval_context"])
     tc = LLMTestCase(
         input=judge_input(case),
         actual_output=case["rag"]["answer"],
         expected_output=case.get("expected_output"),
         # DeepEval rejects an empty list; a direct_answer route retrieves nothing, which
         # the context metrics should then score as a failure, not crash on.
-        retrieval_context=case["rag"]["retrieval_context"] or ["(no context retrieved)"],
+        retrieval_context=context or ["(no context retrieved)"],
     )
     judge = metric.model
     try:
+        if name in REPEATED_METRICS:
+            return _median_of(REPEATED_METRICS[name], metric, tc, judge)
         metric.measure(tc)
         return {"score": metric.score, "passed": bool(metric.success), "reason": metric.reason,
                 "judge": dict(judge.used), "error": None, "details": _metric_details(metric)}
@@ -630,9 +722,14 @@ def new_run(args) -> dict:
             "judge": {"primary": judge.model, "fallbacks": list(judge.fallbacks), "strict": args.strict_judge},
             "embedding_model": EMBEDDING_MODEL,
             "reranker": {"enabled": RERANKER_ENABLED, "model": RERANKER_MODEL, "candidates": RERANK_CANDIDATES},
+            # Read from the environment, as backend/vector_store.py does, so grading-only runs need no Qdrant client.
+            "hybrid_search": {"enabled": os.getenv("HYBRID_SEARCH", "1").lower() in ("1", "true", "yes"),
+                              "keyword_candidates": int(os.getenv("KEYWORD_CANDIDATES", "20"))},
             "metric_threshold": METRIC_THRESHOLD,
             "testset_hash": _file_hash(*TESTSET_FILES),
             "limit": args.limit,
+            "ids": sorted(args.ids) if args.ids else None,
+            "metrics": sorted(args.metrics) if args.metrics else None,
         },
         "routing": None,
         "cases": {},
@@ -656,6 +753,8 @@ def summarize(run: dict) -> dict:
         for name, r in (case.get("metrics") or {}).items():
             key = f"{case['type']} · {name}"
             m = metrics.setdefault(key, {"scores": [], "passed": 0, "errors": 0})
+            if r.get("not_applicable"):
+                continue
             if r["error"]:
                 m["errors"] += 1
             else:
@@ -719,6 +818,9 @@ def final_bar(run: dict) -> dict:
     measured = [r for r in rows if r["passed"] is not None]
     verdict = ("PASS" if measured and all(r["passed"] for r in measured) and len(measured) == len(rows)
                else "FAIL" if any(r["passed"] is False for r in rows) else "INCOMPLETE")
+    if (run["config"].get("ids") or run["config"].get("limit")
+            or (run["config"].get("metrics") and not run["config"].get("regraded_from"))):
+        verdict = "PARTIAL"  # a subset of questions is a targeted check, never a final-bar result
     return {"verdict": verdict, "rows": rows}
 
 
@@ -728,7 +830,16 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
              f"- commit `{run['config']['git_commit']}`, test set `{run['config']['testset_hash']}`",
              f"- judge: {run['config']['judge']['primary']}"
              f"{' (strict)' if run['config']['judge']['strict'] else ''} — usage: {s['judge_usage'] or '-'}",
-             f"- models: {run['config']['models']}", ""]
+             f"- models: {run['config']['models']}"]
+    if run.get("cost_usd") is not None:
+        lines.append(f"- Bedrock cost of this run (estimate): ${run['cost_usd']:.4f}")
+    if run["config"].get("regraded_from"):
+        lines.append(f"- answers re-used from run `{run['config']['regraded_from']}` "
+                     f"(commit `{run['config'].get('answers_commit')}`); only the grading is new")
+        if run["config"].get("regraded_metrics"):
+            lines.append(f"- re-graded metrics: {', '.join(run['config']['regraded_metrics'])}; "
+                         "the other grades are copied from the source run")
+    lines.append("")
     bar = s.get("final_bar")
     if bar:
         lines += [f"## Final bar: **{bar['verdict']}**", "",
@@ -765,16 +876,101 @@ def write_summary_md(run: dict, run_dir: Path) -> str:
         lines += ["", "## Failing questions", ""]
         for cid, c in run["cases"].items():
             ms = c.get("metrics") or {}
-            failed = [f"{n} {r['score']:.2f}" for n, r in ms.items() if not r["error"] and not r["passed"]]
+            failed = [f"{n} {r['score']:.2f}" for n, r in ms.items()
+                      if not r["error"] and not r.get("not_applicable") and not r["passed"]]
             ungraded = [n for n, r in ms.items() if r["error"]]  # judge unavailable — not a failure
             if failed or ungraded:
                 lines.append(f"- **{cid}** ({c['type']}, route `{(c.get('rag') or {}).get('route')}`) {c['input']}"
                              + (f"\n  - failed: {', '.join(failed)}" if failed else "")
                              + (f"\n  - not graded (judge error, rerun with --resume): {', '.join(ungraded)}"
                                 if ungraded else ""))
+    if run.get("comparison"):
+        lines += ["", *comparison_lines(run["comparison"])]
     text = "\n".join(lines) + "\n"
     (run_dir / "summary.md").write_text(text, encoding="utf-8")
     return text
+
+
+# Regression gate: a change is only an improvement if no tracked metric gets worse by more
+# than the run-to-run noise. With ~21 questions one question moves a mean by ~0.05.
+REGRESSION_TOLERANCE = 0.05
+
+
+def compare_runs(run: dict, base: dict) -> dict:
+    """Paired comparison: per metric, the mean over the questions graded in BOTH runs."""
+    def scores(r):
+        out = {}
+        for cid, c in r["cases"].items():
+            for name, m in (c.get("metrics") or {}).items():
+                if not m.get("error") and not m.get("not_applicable") and m.get("score") is not None:
+                    out.setdefault(f"{c['type']} · {name}", {})[cid] = m["score"]
+        return out
+    new, old = scores(run), scores(base)
+    rows = []
+    for key in sorted(set(new) | set(old)):
+        common = sorted(set(new.get(key, {})) & set(old.get(key, {})))
+        if not common:
+            continue
+        b = statistics.mean(old[key][c] for c in common)
+        a = statistics.mean(new[key][c] for c in common)
+        up = sum(new[key][c] > old[key][c] + 0.005 for c in common)
+        down = sum(new[key][c] < old[key][c] - 0.005 for c in common)
+        rows.append({"metric": key, "n": len(common), "before": round(b, 3), "after": round(a, 3),
+                     "delta": round(a - b, 3), "up": up, "down": down,
+                     "regressed": round(a - b, 3) < -REGRESSION_TOLERANCE})
+    lat_b = (base.get("summary") or {}).get("latency_s") or {}
+    lat_a = (run.get("summary") or {}).get("latency_s") or {}
+    same_answers = run["config"].get("regraded_from") == base["run_id"]
+    # Routing, paired too: accuracy over the routing questions both runs answered.
+    rt_b = {c["id"]: c["correct"] for c in (base.get("routing") or {}).get("cases", [])}
+    rt_a = {c["id"]: c["correct"] for c in (run.get("routing") or {}).get("cases", [])}
+    rt_common = sorted(set(rt_b) & set(rt_a))
+    routing = ([round(sum(rt_b[i] for i in rt_common) / len(rt_common), 3),
+                round(sum(rt_a[i] for i in rt_common) / len(rt_common), 3)] if rt_common else [None, None])
+    return {"base_run": base["run_id"], "rows": rows, "same_answers": same_answers,
+            "routing": routing, "routing_n": len(rt_common),
+            "latency_p95": [lat_b.get("p95"), lat_a.get("p95")],
+            "regressions": [r["metric"] for r in rows if r["regressed"]]}
+
+
+def comparison_lines(cmp: dict) -> list[str]:
+    lines = [f"## Change vs run `{cmp['base_run']}` (paired: same questions in both runs)", "",
+             "| Metric | n | Before | After | Δ | ↑ | ↓ | |", "|---|---|---|---|---|---|---|---|"]
+    if cmp.get("same_answers"):
+        lines[1:1] = ["", "Same answers, graded again: every difference below comes from the judge, "
+                          "not from the chatbot (judge calibration, not a regression).", ""]
+    for r in cmp["rows"]:
+        mark = "⚠️ regression" if r["regressed"] else ("✅" if r["delta"] > REGRESSION_TOLERANCE else "")
+        lines.append(f"| {r['metric']} | {r['n']} | {r['before']:.2f} | {r['after']:.2f} | "
+                     f"{r['delta']:+.2f} | {r['up']} | {r['down']} | {mark} |")
+    rb, ra = cmp["routing"]
+    lb, la = cmp["latency_p95"]
+    lines += ["", f"Routing accuracy {rb} → {ra} (n={cmp.get('routing_n', '?')}) · latency p95 {f'{lb}s' if lb is not None else '–'} → {f'{la}s' if la is not None else '–'}", "",
+              f"**Regression gate: {'FAIL — ' + ', '.join(cmp['regressions']) if cmp['regressions'] else 'PASS'}** "
+              f"(a metric dropping by more than {REGRESSION_TOLERANCE} counts as a regression)"]
+    return lines
+
+
+def regrade_run(source_id: str, args) -> dict:
+    """A new run holding another run's answers (and routing), with no grades yet."""
+    source = json.loads((RUNS_DIR / source_id / "run.json").read_text(encoding="utf-8"))
+    run = new_run(args)
+    run["config"]["regraded_from"] = source_id
+    run["config"]["answers_commit"] = source["config"].get("git_commit")
+    run["config"]["testset_hash"] = source["config"]["testset_hash"]
+    run["session_id"] = source["session_id"]
+    run["routing"] = source.get("routing")
+    run["config"]["regraded_metrics"] = sorted(args.metrics) if args.metrics else None
+    for cid, c in source["cases"].items():
+        if c.get("rag"):
+            run["cases"][cid] = {k: c[k] for k in ("type", "input", "expected_output", "rag") if k in c}
+            if args.metrics:  # re-grade only these; copy the source run's other grades
+                run["cases"][cid]["metrics"] = {n: m for n, m in (c.get("metrics") or {}).items()
+                                                if n not in args.metrics}
+            for k in ("turns", "expected_source"):
+                if k in c:
+                    run["cases"][cid][k] = c[k]
+    return run
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -786,6 +982,9 @@ def main() -> None:
     p.add_argument("--generate-goldens", action="store_true", help="(re)create evals/goldens.json and stop")
     p.add_argument("--only", choices=["routing", "rag"], help="run only one part")
     p.add_argument("--limit", type=int, help="only the first N questions of each set (smoke test)")
+    p.add_argument("--ids", metavar="ID,ID,…",
+                   help="only these questions, e.g. r17,u06,g25 (routing r*, answerable g*, "
+                        "unanswerable u*, multi-doc m*, follow-up f*)")
     p.add_argument("--resume", metavar="RUN_ID", help="continue an interrupted run")
     p.add_argument("--strict-judge", action="store_true",
                    help="use only the primary judge model; wait out rate limits instead of falling back")
@@ -793,6 +992,13 @@ def main() -> None:
     p.add_argument("--concurrency", type=int, default=2, help="metrics graded in parallel (default 2)")
     p.add_argument("--keep-session", action="store_true", help="do not delete the run's Qdrant collection")
     p.add_argument("--skip-sanity-check", action="store_true")
+    p.add_argument("--regrade", metavar="RUN_ID",
+                   help="new run that re-grades RUN_ID's stored answers with the current judge")
+    p.add_argument("--metrics", metavar="NAME,NAME",
+                   help="grade only these metrics (e.g. Correctness,Faithfulness); with --regrade "
+                        "the source run's other grades are copied")
+    p.add_argument("--compare", metavar="RUN_ID",
+                   help="compare this run with RUN_ID (paired) and apply the regression gate")
     args = p.parse_args()
 
     # Console shows progress; every LLM call still goes to logs/papeer.log.
@@ -804,14 +1010,38 @@ def main() -> None:
         generate_goldens(args.strict_judge)
         return
 
-    rag_cases = load_rag_cases(args.limit, args.allow_unreviewed) if args.only != "routing" else []
+    if args.resume and not args.ids:  # a resumed --ids run keeps its subset
+        stored = json.loads((RUNS_DIR / args.resume / "run.json").read_text(encoding="utf-8"))
+        args.ids = ",".join(stored["config"].get("ids") or []) or None
+    args.ids = parse_ids(args.ids)
+    args.metrics = {m.strip() for m in args.metrics.split(",") if m.strip()} if args.metrics else None
+    if args.ids is not None and args.only is None:
+        has_routing = any(i.startswith("r") for i in args.ids)
+        has_rag = any(not i.startswith("r") for i in args.ids)
+        args.only = "routing" if not has_rag else "rag" if not has_routing else None
+    rag_cases = load_rag_cases(args.limit, args.allow_unreviewed, args.ids) if args.only != "routing" else []
 
-    if args.resume:
+    if args.regrade:
+        run = regrade_run(args.regrade, args)
+        run_dir = RUNS_DIR / run["run_id"]
+        run_dir.mkdir(parents=True, exist_ok=True)
+        # Grade exactly the questions the source run answered, as it stored them.
+        by_id = {c["id"]: c for c in rag_cases}
+        if args.ids is not None:  # re-grade only the chosen questions
+            run["cases"] = {cid: c for cid, c in run["cases"].items() if cid in args.ids}
+        rag_cases = [{**by_id.get(cid, {}), **c, "id": cid} for cid, c in run["cases"].items()]
+        if args.compare is None:
+            args.compare = args.regrade
+        print(f"Run {run['run_id']} → {run_dir}  (re-grading the answers of {args.regrade})")
+    elif args.resume:
         run_dir = RUNS_DIR / args.resume
         run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         if run["config"]["testset_hash"] != _file_hash(*TESTSET_FILES):
             sys.exit("The test set changed since this run started; start a new run instead of resuming.")
         args.strict_judge = run["config"]["judge"]["strict"]
+        if run["config"].get("regraded_from"):
+            rag_cases = [{"id": cid, **c} for cid, c in run["cases"].items()]
+        args.compare = args.compare or run.get("compare_to")
         print(f"Resuming run {args.resume}")
     else:
         run = new_run(args)
@@ -821,17 +1051,25 @@ def main() -> None:
     print(f"Judge: {FallbackJudge(args.strict_judge).get_model_name()}"
           f"{'  [strict]' if args.strict_judge else ''}")
 
+    if args.compare:
+        run["compare_to"] = args.compare
+    cost_before = run.get("cost_usd") or 0.0  # a resumed run adds to what it already spent
+
     if not args.skip_sanity_check:
         judge_sanity_check(args.strict_judge)
 
-    session_id = ensure_session(run)
+    # Re-grading needs no pipeline: skip uploading the documents to Qdrant.
+    needs_pipeline = ((args.only != "rag" and not run.get("routing"))
+                      or any(not (run["cases"].get(c["id"]) or {}).get("rag") for c in rag_cases))
+    session_id = ensure_session(run) if needs_pipeline else run["session_id"]
     multi_session_id = (ensure_multi_session(run)
-                        if any(c["type"].startswith("multidoc") for c in rag_cases) else None)
+                        if needs_pipeline and any(c["type"].startswith("multidoc") for c in rag_cases)
+                        else None)
     try:
         # ── 1. Routing ────────────────────────────────────────────────────────
         if args.only != "rag" and not run.get("routing"):
             print("\n── Routing ──")
-            run["routing"] = run_routing(session_id, args.limit)
+            run["routing"] = run_routing(session_id, args.limit, args.ids)
             save_run(run, run_dir)
             print(f"Routing accuracy: {run['routing']['accuracy']:.0%}  {run['routing']['per_route']}")
 
@@ -868,8 +1106,13 @@ def main() -> None:
                 if case.get("expected_source"):
                     stored["metrics"]["Source Match"] = source_match({**case, "rag": stored["rag"]})
                 for name, metric in build_metrics(case["type"], args.strict_judge).items():
+                    if args.metrics and name not in args.metrics:
+                        continue  # --metrics: grade only the named metrics
                     done = stored["metrics"].get(name)
                     if done and not done["error"]:
+                        continue
+                    if name == "Faithfulness" and not stored["rag"]["retrieval_context"]:
+                        stored["metrics"][name] = dict(NOT_APPLICABLE)
                         continue
                     jobs.append((case["id"], {**case, "rag": stored["rag"]}, name, metric))
             print(f"\n── Grading {len(jobs)} metric results (concurrency {args.concurrency}) ──")
@@ -884,14 +1127,18 @@ def main() -> None:
                               else f"{r['score']:.2f} {'✓' if r['passed'] else '✗'}")
                     print(f"  [{i}/{len(jobs)}] {cid} {name:<21} {status}  judge={list(r['judge'])}")
     finally:
-        if not args.keep_session:
+        if not args.keep_session and needs_pipeline:
             delete_session(session_id)
             if multi_session_id:
                 delete_session(multi_session_id)
 
     run["finished_at"] = datetime.now().isoformat(timespec="seconds")
+    run["cost_usd"] = round(cost_before + SPEND_TRACKER.session_usd, 4)
     run["summary"] = summarize(run)
     run["summary"]["final_bar"] = final_bar(run)
+    if args.compare:
+        base = json.loads((RUNS_DIR / args.compare / "run.json").read_text(encoding="utf-8"))
+        run["comparison"] = compare_runs(run, base)
     save_run(run, run_dir)
     print("\n" + write_summary_md(run, run_dir))
     print(f"Full results: {run_dir / 'run.json'}")

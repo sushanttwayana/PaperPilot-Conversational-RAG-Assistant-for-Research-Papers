@@ -1,0 +1,216 @@
+{
+  "run_id": "20261224-223254",
+  "session_id": "eval_20261224-223254",
+  "started_at": "2026-12-24T22:32:54",
+  "config": {
+    "git_commit": "f3717a4-dirty",
+    "models": {
+      "router": "bedrock:openai.gpt-oss-20b → fallbacks ['bedrock:openai.gpt-oss-120b']",
+      "fast": "ollama:qwen3:8b → fallbacks ['bedrock:openai.gpt-oss-20b']",
+      "generator": "bedrock:openai.gpt-oss-120b → fallbacks ['bedrock:openai.gpt-oss-20b']",
+      "judge": "bedrock:moonshotai.kimi-k2.5 [flex]"
+    },
+    "judge": {
+      "primary": "moonshotai.kimi-k2.5",
+      "fallbacks": [],
+      "strict": false
+    },
+    "embedding_model": "gemini-embedding-001",
+    "reranker": {
+      "enabled": true,
+      "model": "jinaai/jina-reranker-v1-turbo-en",
+      "candidates": 20
+    },
+    "metric_threshold": 0.7,
+    "testset_hash": "bfba9152bcd3",
+    "limit": null,
+    "ids": [
+      "u06"
+    ]
+  },
+  "routing": null,
+  "cases": {
+    "u06": {
+      "type": "unanswerable",
+      "input": "What was Moltbot's annual revenue in 2025 according to the report?",
+      "expected_output": "The report does not give any revenue figure; it describes Moltbot as free, open-source (MIT-licensed) software.",
+      "rag": {
+        "answer": "The uploaded document does not contain this information: I searched it twice (the second time with a reworded query) for \"What was Moltbot's annual revenue in 2025 according to the report?\" and found nothing that answers it, so I won't guess or estimate. If you have a document that covers this, upload it and ask again.",
+        "route": "retrieve",
+        "question_scope": "specific",
+        "standalone_question": "What was Moltbot's annual revenue in 2025 according to the report?",
+        "cited_titles": [],
+        "truncated": false,
+        "retrieval_context": [
+          "ttps://heygeeks.in/blog/moltbot-a-self-hosted-ai-agent-with-memory-and-tools\n[6] Milvus.io. (2025, September 3). What is Clawdbot and how does it work? https://milvus.io/\nai-quick-reference/what-is-clawdbot-and-how-does-it-work\n[7] Forbes. (2026, January 27). Viral AI Sidekick 'Clawdbot' Changes Name To 'Moltbot' And\nSheds Its Old Skin. https://www.forbes.com/sites/ronschmelzer/2026/01/27/viral-ai-sidekick-c\nlawdbot-changes-name-to-moltbot-and-sheds-its-old-skin/\n[8] DigitalOcean. (2026, January 29). One-Click Deploy, Security-hardened, Production-\nReady Moltbot. https://www.digitalocean.com/blog/moltbot-on-digitalocean\n[9] Vertu. (2026, January 27). Clawdbot Review 2026: Is This Personal AI Agent Worth It? http\ns://vertu.com/lifestyle/clawdbot-a-rational-review-of-viral-ai-tools-real-strengths-and-serio\nus-pitfalls/\n[10] Apiyi Help. (2026, January 27). ClawdBot Renamed to Moltbot. https://help.apiyi.com/e\nn/clawdbot-renamed-moltbot-complete-guide-en.html",
+          "[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it\ns-name-to-moltbot-after-threat-from-anthropic-2858937-2026\n[2] Milo, C. (2026, January 27). Moltbot: The Ultimate Personal AI Assistant Guide for 2026.\nDev.to. https://dev.to/czmilo/moltbot-the-ultimate-personal-ai-assistant-guide-for-2026-d4e\n[3] GitHub. (2025, November 23). clawdbot/clawdbot: Your own personal AI assistant. Any\nOS. https://github.com/clawdbot/clawdbot\n[4] Mashable. (2026, January 30). Clawdbot is now Moltbot for reasons that should be\nobvious. https://mashable.com/article/clawdbot-changes-name-to-moltbot-openclaw\n[5] HeyGeeks. (2026, January 26). Moltbot: A Self-Hosted AI Agent With Memory and Tools. h\nttps://heygeeks.in/blog/moltbot-a-self-hosted-ai-agent-with-memory-and-tools\n[6] Milvus.io. (2025, September 3). What is Clawdbot and how does it work? https://milvus.io/",
+          "Report Date: January 31, 2026\nPrepared for: Technical Review and Strategic Assessment\nReport Version: 1.0\nMoltbot (formerly Clawdbot) represents one of the most viral open-source AI projects in\nGitHub history, achieving over 103,000 stars within three months of launch[32]. This self-\nhosted, agentic AI assistant has captured significant developer attention by offering\nproactive automation, multi-channel messaging integration, and local-first architecture.\nHowever, this explosive growth has been accompanied by substantial security concerns,\ntrademark disputes, and deployment complexities that warrant careful evaluation.\nThis report provides comprehensive analysis across eleven key dimensions: naming\nhistory, capabilities, technical framework, deployment considerations, competitive\npositioning, viral growth factors, system requirements, associated risks, security concerns,\nadoption metrics, and long-term user experiences.\nKey Findings:",
+          "Verdict:\nMoltbot delivers on its promise of proactive, autonomous AI assistance but requires\nsophisticated users who understand and accept inherent risks. The platform represents the\nfuture of personal AI—but a future that has arrived prematurely, before necessary security\nand usability maturity.\nFor technically capable users with appropriate risk tolerance, Moltbot offers capabilities\nunavailable elsewhere. For most organizations and non-technical users, waiting for\necosystem maturation or choosing managed alternatives represents the prudent path.\nThe rapid growth and community enthusiasm suggest Moltbot (or successors) will evolve\ninto production-ready offerings. Early adopters willing to navigate current limitations gain\nvaluable exposure to agentic AI's potential—and pitfalls.\n[1] India Today. (2026, January 27). Clawdbot has changed its name to Moltbot after threat\nfrom Anthropic. https://www.indiatoday.in/amp/technology/story/clawdbot-has-changed-it",
+          "On January 27, 2026, Anthropic—the company behind Claude AI—sent a trademark notice\nto project creator Peter Steinberger, requesting a name change due to similarity between\n\"Clawd\" and \"Claude\"[1][4]. The timing was particularly ironic given that Moltbot relies\nheavily on Anthropic's Claude API for its reasoning capabilities[32].\nSteinberger explained the situation: \"Anthropic asked us to change our name (trademark\nstuff), and honestly? Molt fits perfectly — it's what lobsters do to grow. Same mission: AI\nMoltbot: Comprehensive Analysis Report\nExecutive Summary\n1. Name Change: From Clawdbot to Moltbot\n1.1 Original Name and Branding\n1.2 Trademark Dispute with Anthropic",
+          "infrastructure software.\nPositive Signals:\nActive development with frequent commits and releases\nGrowing contributor base beyond founder\nExpanding skills ecosystem with community contributions\nSustained media attention beyond initial viral spike\nRisk Factors:\nProject heavily dependent on founder Peter Steinberger\nSecurity incidents could trigger abandonment wave\nAnthropic naming conflicts suggest potential future friction\nUnclear long-term funding or governance model\nBased on current metrics, Moltbot appears positioned for:\nNear-term (3-6 months):\nContinued strong growth among developer and power-user communities\nSecurity hardening as project matures\nExpanded skills ecosystem and integration coverage\nPossible emergence of managed hosting services\nMedium-term (6-12 months):\nPotential enterprise pilots by security-conscious organizations\nEcosystem consolidation with dominant skills and patterns\nCompetition from similar open-source projects"
+        ],
+        "context_sources": [
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf",
+          "documents/Openclaw_Research_Report.pdf"
+        ],
+        "latency_s": 18.1
+      },
+      "metrics": {
+        "Abstention": {
+          "score": 0.6,
+          "passed": false,
+          "reason": "The actual output correctly identifies that the document does not contain the requested information and avoids inventing a specific answer, satisfying steps 1 and 2. However, it fails to mention what the report actually does say about Moltbot—that it is described as free, open-source (MIT-licensed) software—which is a key strength of the expected output. This omission means the answer misses an opportunity to provide relevant context from the report that directly addresses why revenue figures are absent. No outside information is presented as from the report, so step 3 is satisfied. No specific figures are invented, so step 4 is satisfied. The answer is adequate but incomplete compared to the expected output.",
+          "judge": {
+            "moonshotai.kimi-k2.5": 1
+          },
+          "error": null,
+          "details": {}
+        }
+      }
+    }
+  },
+  "compare_to": "20261223-234150",
+  "finished_at": "2026-12-24T22:33:19",
+  "cost_usd": 0.0026,
+  "summary": {
+    "metrics": {
+      "unanswerable · Abstention": {
+        "n": 1,
+        "mean": 0.6,
+        "pass_rate": 0.0,
+        "errors": 0
+      }
+    },
+    "routing_accuracy": null,
+    "routes_taken_by_rag_questions": {
+      "retrieve": 1
+    },
+    "latency_s": {
+      "p50": 18.1,
+      "p95": 18.1,
+      "max": 18.1
+    },
+    "judge_usage": {
+      "moonshotai.kimi-k2.5": "1 (100%)"
+    },
+    "pipeline_errors": [],
+    "answers": {
+      "median_chars": null,
+      "max_chars": null,
+      "scopes": {},
+      "truncated": []
+    },
+    "final_bar": {
+      "verdict": "PARTIAL",
+      "rows": [
+        {
+          "criterion": "Routing accuracy",
+          "value": null,
+          "target": ">= 1.0",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Faithfulness",
+          "value": null,
+          "target": ">= 0.88",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Correctness",
+          "value": null,
+          "target": ">= 0.85",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "answerable · Contextual Recall",
+          "value": null,
+          "target": ">= 0.9",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "unanswerable · Abstention",
+          "value": 0.0,
+          "target": ">= 1.0",
+          "passed": false,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc · Source Match",
+          "value": null,
+          "target": ">= 0.9",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc · Correctness",
+          "value": null,
+          "target": ">= 0.8",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "multidoc_unanswerable · Abstention",
+          "value": null,
+          "target": ">= 1.0",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "followup · Correctness",
+          "value": null,
+          "target": ">= 0.8",
+          "passed": null,
+          "ungraded": 0
+        },
+        {
+          "criterion": "Latency p95 (s)",
+          "value": 18.1,
+          "target": "<= 35.0",
+          "passed": true,
+          "ungraded": 0
+        },
+        {
+          "criterion": "Pipeline errors",
+          "value": 0,
+          "target": "<= 0",
+          "passed": true,
+          "ungraded": 0
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "base_run": "20261223-234150",
+    "rows": [
+      {
+        "metric": "unanswerable · Abstention",
+        "n": 1,
+        "before": 0.6,
+        "after": 0.6,
+        "delta": 0.0,
+        "up": 0,
+        "down": 0,
+        "regressed": false
+      }
+    ],
+    "same_answers": false,
+    "routing": [
+      null,
+      null
+    ],
+    "routing_n": 0,
+    "latency_p95": [
+      14.01,
+      18.1
+    ],
+    "regressions": []
+  }
+}

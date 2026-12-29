@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from collections import Counter
 import sqlite3
 import uuid
 import warnings
@@ -51,6 +52,7 @@ class RAGState(MessagesState):
     sources: list[dict] | None  # numbered sources behind the answer's [n] citations (for the UI)
     question_scope: str | None  # "specific" (one fact) or "broad" (several points); see question_scope()
     raw_question: str | None  # what the user typed, when it was rewritten into a standalone question
+    rejected_docs: list[Document]  # chunks of the search the relevancy check rejected (before the rewrite)
 
 
 # ── Router ────────────────────────────────────────────────────────────────────
@@ -68,8 +70,19 @@ ROUTER_PROMPT = ChatPromptTemplate.from_messages([
         "live prices, recent news, or anything where the answer changes over time "
         "(e.g. 'Who is the current president?', 'What is the price of gold today?', "
         "'What is the weather in Kathmandu?').\n"
-        "  verify_claim — The user wants to check whether a specific claim or finding "
-        "from a paper is still accurate or has been superseded.\n"
+        # Before phase 5 (r17 "Is it still true that BERT is SOTA on GLUE?" went to retrieve,
+        # read as a "changes over time" question under (b)):
+        # "  verify_claim — The user wants to check whether a specific claim or finding "
+        # "from a paper is still accurate or has been superseded.\n"
+        "  verify_claim — The user asks whether a claim, finding or result still holds: "
+        "whether it is still true, still accurate, still the best or state of the art, or has "
+        "been superseded, beaten or overturned by newer work. This applies whether the claim "
+        "comes from an uploaded paper or is stated by the user "
+        "(e.g. 'Does the finding that X improves Y still hold?', "
+        "'Is model Z still the best on that dataset?', "
+        "'Has the result that W needs N parameters been overturned since?'). "
+        "A question about whether a stated claim still holds is verify_claim, not retrieve, "
+        "even though the answer may have changed over time.\n"
         "  direct_answer — A stable general knowledge question answerable from training data "
         "with no retrieval needed (e.g. 'What is softmax?', 'Who invented the transformer?', "
         "'Explain backpropagation.').\n\n"
@@ -206,7 +219,8 @@ def router_node(state: RAGState) -> dict:
     logger.info("ROUTER    route=%s  scope=%s  query=%.120s", decision.route, scope, query)
     return {"route": decision.route, "papers_overview": papers, "user_question": query,
             "query": query, "question_scope": scope,
-            "raw_question": typed if query != typed else None}
+            "raw_question": typed if query != typed else None,
+            "rejected_docs": []}  # reset every turn: the checkpointer keeps state between turns
 
 
 # ── Tool schemas ──────────────────────────────────────────────────────────────
@@ -287,14 +301,42 @@ def retrieve_from_vectorstore(
     ]
 
 
+# A question about what an uploaded document says ("does the Transformer paper report…",
+# "according to the report…") can only be answered from that document. In the 12 Dec
+# evaluation (m05) the paper had no star count, the query rewrite turned "does the paper
+# report" into "how many stars does the repository have", the agent searched the web and
+# answered "7 stars" from an unrelated GitHub copy. So web search is refused for such
+# questions, unless they ask about something current ("latest", "still", "today"...),
+# which is what web search is for.
+_DOC_SCOPED = re.compile(
+    r"\b(?:according to|in|from|does|do|did|is|are|was|were)\s+(?:the|this|that|these|those|my|our|"
+    r"uploaded)\s+(?:[\w-]+\s+){0,3}?(?:papers?|reports?|documents?|articles?|stud(?:y|ies)|pdfs?)\b",
+    re.I)
+_TIME_SENSITIVE = re.compile(
+    r"\b(?:latest|today|now|currently|current|recent(?:ly)?|still|superseded|since|newer|"
+    r"this (?:year|month|week)|20\d\d)\b", re.I)
+
+
+def is_document_scoped(question: str) -> bool:
+    return bool(_DOC_SCOPED.search(question)) and not _TIME_SENSITIVE.search(question)
+
+
 @tool(args_schema=WebSearchInput)
 def web_search(
     optimized_query: str,
     max_results: int,
     current_docs: Annotated[list, InjectedState("retrieved_docs")],
+    user_question: Annotated[str | None, InjectedState("user_question")],
     tool_call_id: Annotated[str, InjectedToolCallId],
 ) -> list:
     """Search the web for current or supplementary information using Tavily."""
+    if user_question and is_document_scoped(user_question):
+        logger.info("TOOL      web_search refused: the question asks what an uploaded document says")
+        return [ToolMessage(
+            content=("Not searched: the question asks what the uploaded document says, and web pages "
+                     "cannot answer that. Use retrieve_from_vectorstore; if the document does not "
+                     "contain the answer, reply DONE."),
+            tool_call_id=tool_call_id)]
     client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
     results = client.search(optimized_query, max_results=max_results)
     if not results.get("results"):
@@ -497,6 +539,10 @@ def query_rewrite_node(state: RAGState) -> dict:
     return {
         "messages": [HumanMessage(content=rewritten, response_metadata={"kind": REWRITE_KIND})],
         "query": rewritten,
+        # Keep the rejected chunks: if the second search finds nothing better, the refusal
+        # still says what the document does contain about the topic (m05 lost its only
+        # related chunk here, when the second attempt tried the web and was refused).
+        "rejected_docs": state.get("retrieved_docs") or [],
         "retrieved_docs": [],
         "retrieval_attempts": 0,
         "rewrite_count": rewrite_count + 1,
@@ -588,19 +634,114 @@ Sources:
 Question: {question}"""
 
 
+# Phase 5, step 2. When the document does not answer the question, the single-judge
+# (Kimi K2.5) grades of phase 4 passed the refusal itself but marked u03, u06, u08 and m05
+# down (0.6-0.7) because it "fails to mention what the report actually does say": e.g. the
+# "tens of thousands of active deployments" estimate when asked for daily active users.
+RELATED_FACTS_PROMPT = """A user asked: {question}
+
+The sources below do not contain that exact answer (this has already been checked and told to the user). Your job: give the user the nearest information the sources DO contain about the same aspect of the subject (for example its money and pricing, its users and adoption, its hardware and setup, its organisation and people, its test results, its code and licence). Examples (topics unlike the sources, to show the pattern):
+- Asked how many employees a company has; the sources only say it was "started by three founders" -> give that.
+- Asked for a model's accuracy on dataset X; the sources report its accuracy on dataset Y -> give the result on Y, naming Y.
+- Asked for the price of a tool; the sources say it is free to download -> say it is free.
+- Asked for a company's office address; the sources say it is run by volunteers online -> give that.
+
+Pick the fact closest to what was asked, on the same aspect, not merely about the same product: a general rating, a popularity figure or praise does not answer a question about a benchmark score, a requirement or a business figure.
+
+Write one or two sentences, using only facts stated in the sources and keeping close to their wording, each followed by its source number in square brackets. Do not interpret the facts or draw conclusions from them, do not say that the answer is missing, and do not guess.
+Almost always some source touches that aspect: give it. Reply with exactly NONE only if the sources are about a completely different subject.
+
+Sources:
+{context}"""
+
+
+# Phase 5, step 5 (run 1, 29 Dec): the related fact now caused most Abstention failures. It
+# was on another aspect than the question (interface *languages* answered with messaging
+# platforms; a *benchmark* score with an overall rating) or added an interpretation ("not a
+# company with a headquarters"). One prompt cannot be both eager (m05 needs its URL) and
+# strict, so a second call checks the candidate and drops it if it is off-aspect. A bare
+# refusal scores better than one with an off-aspect fact.
+RELATED_FACT_CHECK_PROMPT = """A user asked a question that the document cannot answer. Before telling them so, we want to add one related fact from the document. Check the candidate.
+
+Question: {question}
+
+Candidate related fact: {fact}
+
+Sources (the fact cites them by number):
+{context}
+
+Answer YES only if all hold:
+1. It is about the document, paper or product the question names, not another one.
+2. It is on the same aspect as the question, so a reader would find it a useful substitute. A close neighbour is fine. Examples of YES: asked for the number of customers, given an estimate of installations; asked for annual profit, given the product's price; asked for a score on one test, given the score on another test. Examples of NO: asked for a test score, given a general user rating; asked for the list of supported currencies, given a list of payment features; asked for a founding date, given a popularity figure.
+3. The sources state it: it adds no interpretation, conclusion or comparison of its own.
+
+Reply with exactly YES or NO."""
+
 # Length rule per question scope (see question_scope). The 5 Dec evaluation: a single
 # "2-6 sentences" rule fixed padding but made broad answers drop facts (Correctness
 # 0.89 → 0.72, judge: "correct but omits key facts"). Broad answers must be complete —
 # complete means every point *the sources* give, never outside knowledge.
+# 23 Dec 2026, from the single-judge (Kimi K2.5) re-grade of phase 3: broad answers were
+# already LONGER than the expected answers yet missed their central points, because
+# they gave bullets to loosely related facts from 8-10 chunks (g25, g03, g01); specific
+# answers (77-170 chars) dropped the qualifiers that make a fact complete: which model
+# variant, date, baseline, conditions (m01, m03, g04). Previous rules, kept for reference:
+#   "specific": "Answer in 1-3 sentences: the direct answer first, then only the detail that supports it.",
+#   "broad": ("This question asks for several points. Start with a one-sentence direct answer, then a "
+#             "bulleted list that covers every distinct point in the sources that answers the question "
+#             "(usually 4-10 bullets), one fact per bullet, each bullet one or two sentences with its "
+#             "citation. Include supporting specifics the sources give (names, numbers, short quotes)."),
 ANSWER_LENGTH_RULE = {
-    "specific": "Answer in 1-3 sentences: the direct answer first, then only the detail that supports it.",
+    "specific": (
+        "Answer in 2-4 sentences: the direct answer first, then the qualifiers the sources give "
+        "that make it complete and precise — which version, model or variant it applies to, the "
+        "date, the units, the conditions, and what it is compared with (e.g. a previous record)."
+    ),
     "broad": (
-        "This question asks for several points. Start with a one-sentence direct answer, then a "
-        "bulleted list that covers every distinct point in the sources that answers the question "
-        "(usually 4-10 bullets), one fact per bullet, each bullet one or two sentences with its "
-        "citation. Include supporting specifics the sources give (names, numbers, short quotes)."
+        "This question asks for several points. Start with a one-sentence direct answer that names "
+        "the central point. Then give a bulleted list of the distinct points in the sources that "
+        "answer THIS question (usually 3-8 bullets), most important first, one fact per bullet, "
+        "each bullet one or two sentences with its citation and the specifics the sources give "
+        "(names, numbers, dates, short quotes). Leave out facts from the sources that are only "
+        "loosely related to the question, even if they are interesting."
     ),
 }
+
+
+# Phase 5, step 4a: broad answers in two passes. Phase 4 answers left out facts that were in
+# their chunks (Contextual Recall 1.00 on 10 of the 14 questions below 0.85 Correctness, e.g.
+# g22's "no code review or security audit", g19's "any machine that can run a modern browser").
+# A single "cover every point" rule hardly changed that; first listing every relevant fact,
+# then writing the answer from that list, did. On the phase 4 chunks (same retrieval, only the
+# prompt changed): broad Correctness 0.71 -> 0.80, Faithfulness 0.92 -> 0.95, median ~1,080
+# chars (was ~810). Specific questions keep the single pass with ANSWER_LENGTH_RULE["specific"];
+# ANSWER_LENGTH_RULE["broad"] is still used if the fact list comes back empty.
+# "Exactly as the sources write them": with paraphrased facts, m04 and g03 said "Clawdbot" was
+# too similar to "Claude" where the source says "Clawd" (judged a factual error).
+# Capped at 12: uncapped, g01 (a "compare X with Y" question) listed 40 facts and became a
+# 3,113-character answer that took 124 s; g15 grew to 2,245 characters and lost Correctness.
+RELEVANT_FACTS_PROMPT = """List the facts in the numbered sources below that help answer the question, including the report's own explanation of why it matters or what it shows, if given. At most 12 facts, most important first; merge facts that say the same thing. One fact per line, each with its source number, e.g. "- ... [2]". Use only what the sources state, keep their qualifiers, keep names, titles and quoted terms exactly as the sources write them, and leave out facts about other topics.
+
+Sources:
+{context}
+
+Question: {question}"""
+
+BROAD_FROM_FACTS_RULE = (
+    "This question asks for several points. Start with a direct answer of one or two sentences that "
+    "names the main points. Then a bulleted list, most important first, grouping closely related facts "
+    "into one bullet; each bullet one or two sentences with its citation and the specifics the sources "
+    "give. The list of relevant facts below was taken from the sources for this question: cover every "
+    "one of them.\n\nRelevant facts:\n{facts}"
+)
+
+
+def _length_rule(scope: str, context: str, question: str) -> str:
+    if scope != "broad":
+        return ANSWER_LENGTH_RULE[scope]
+    facts = _normalize_citations(_generate(RELEVANT_FACTS_PROMPT.format(context=context, question=question))).strip()
+    logger.info("FACTS     %d relevant facts listed for the broad answer", facts.count("\n- ") + facts.startswith("-"))
+    return BROAD_FROM_FACTS_RULE.format(facts=facts) if facts else ANSWER_LENGTH_RULE["broad"]
 
 
 def _source_label(doc: Document, i: int) -> str:
@@ -653,26 +794,95 @@ def _generate(prompt: str) -> str:
     return msg.content + (TRUNCATION_NOTE if was_truncated(msg) else "")
 
 
+def _related_fact(query: str, docs: list[Document]) -> tuple[str, list[Document]]:
+    """One cited fact on the same aspect as the question, or "", and the chunks its citation
+    numbers refer to (see RELATED_FACT_CHECK_PROMPT).
+
+    Two tries: m05 got no cited fact in 1 of 6 runs from the same chunks (run-to-run
+    variation), so an empty or rejected first reply is asked once more.
+    """
+    titles = {d.metadata.get("title") for d in docs}
+    if len(titles) > 1 and RERANKER_ENABLED:
+        # Several documents (multi-doc session): take facts only from the document most of
+        # the retrieved chunks come from (the searches targeted it; ties go to the reranker's
+        # first). With m05 ("…the Transformer paper…"), a Moltbot chunk with "103,000 GitHub
+        # stars" next to the paper's repository URL made the model answer NONE or quote the
+        # wrong document's stars, and the reranker alone put that Moltbot chunk first.
+        ranked = rerank(query, docs, top_k=len(docs))
+        counts = Counter(d.metadata.get("title") for d in ranked)
+        top = max(counts, key=lambda t: (counts[t], -next(i for i, d in enumerate(ranked)
+                                                          if d.metadata.get("title") == t)))
+        docs = [d for d in ranked if d.metadata.get("title") == top]
+    context = _format_context(docs)
+    for attempt in (1, 2):
+        fact = _normalize_citations(_generate(RELATED_FACTS_PROMPT.format(
+            question=query, context=context))).strip()
+        if not fact or fact.strip(" .").upper() == "NONE" or "[" not in fact:
+            logger.info("RELATED   try %d: no cited fact (%r)", attempt, fact[:80])
+            continue
+        verdict = _generate(RELATED_FACT_CHECK_PROMPT.format(
+            question=query, fact=fact, context=context)).strip().upper()
+        if verdict.startswith("YES"):
+            logger.info("RELATED   try %d: kept %r", attempt, fact[:120])
+            return fact, docs
+        logger.info("RELATED   try %d: dropped (off-aspect or interpreted) %r", attempt, fact[:120])
+    return "", docs
+
+
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = _question(state)
     sources: list[dict] = []
+    used_docs: list[Document] | None = None  # set when the answer used chunks other than retrieved_docs
 
     if route == "retrieve":
         if state.get("is_relevant") is False and state.get("rewrite_count", 0) >= 1:
-            answer = (
-                f"I couldn't find the answer to \"{query}\" in the uploaded papers, even after "
-                "searching again with a reworded query, so I won't guess. The papers may not cover "
-                "this. Try rephrasing the question, or upload a paper that covers it."
-            )
+            # Say plainly that the documents don't contain it: two searches and two relevancy
+            # checks found nothing. The single-judge re-grade of phase 3 (Kimi K2.5) scored the
+            # old hedged wording ("I couldn't find… the papers may not cover this") 0.6-0.7 on
+            # Abstention, and "The uploaded document does not mention…" 0.8.
+            # answer = (
+            #     f"I couldn't find the answer to \"{query}\" in the uploaded papers, even after "
+            #     "searching again with a reworded query, so I won't guess. The papers may not cover "
+            #     "this. Try rephrasing the question, or upload a paper that covers it."
+            # )
+            # Phase 4 wording, kept for reference. The phase 5 grades marked down its search
+            # narration ("searched it twice… reworded query") and the upload hint as
+            # extraneous on u01, u04, u05, u07 and u09:
+            # answer = (
+            #     f"The uploaded document does not contain this information: I searched it twice "
+            #     f"(the second time with a reworded query) for \"{query}\" and found nothing that "
+            #     "answers it, so I won't guess or estimate. If you have a document that covers "
+            #     "this, upload it and ask again."
+            # )
+            answer = "The uploaded document does not contain this information, so I won't guess or estimate it."
+            # What the document does say about the topic, from the chunks of both searches.
+            seen, docs = set(), []
+            for d in (state.get("retrieved_docs") or []) + (state.get("rejected_docs") or []):
+                if d.page_content not in seen:
+                    seen.add(d.page_content)
+                    docs.append(d)
+            docs = docs[:CONTEXT_TOP_K]
+            # Before step 5 (one call, no check):
+            # related = ""
+            # if docs:
+            #     related = _normalize_citations(_generate(RELATED_FACTS_PROMPT.format(
+            #         question=query, context=_format_context(docs)))).strip()
+            related, docs = _related_fact(query, docs) if docs else ("", docs)
+            if related:
+                answer += f" What it does say on this topic: {related}"
+                sources = _cited_sources(related, docs)
+                used_docs = docs
         else:
             docs = state.get("retrieved_docs") or []
             if not docs:
                 answer = "I don't know the answer."
             else:
+                context = _format_context(docs)
+                # Before step 4a: length_rule=ANSWER_LENGTH_RULE[_scope(state)]
                 prompt = GROUNDED_ANSWER_PROMPT.format(
-                    context=_format_context(docs), question=query,
-                    length_rule=ANSWER_LENGTH_RULE[_scope(state)])
+                    context=context, question=query,
+                    length_rule=_length_rule(_scope(state), context, query))
                 answer = _normalize_citations(_generate(prompt))
                 sources = _cited_sources(answer, docs)
 
@@ -711,7 +921,10 @@ def generate_answer_node(state: RAGState) -> dict:
     # messages are AIMessages too) and keep its sources for the UI. response_metadata is
     # stored by the checkpointer but never sent to the model provider (`name` would be).
     message = AIMessage(content=answer, response_metadata={"kind": ANSWER_KIND, "sources": sources})
-    return {"answer": answer, "sources": sources, "messages": [message]}
+    out = {"answer": answer, "sources": sources, "messages": [message]}
+    if used_docs is not None:  # so the chunks behind the answer are what the caller (and eval) sees
+        out["retrieved_docs"] = used_docs
+    return out
 
 
 # ── Graph ─────────────────────────────────────────────────────────────────────
