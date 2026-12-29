@@ -31,7 +31,7 @@ A change to **how a metric is graded** is always paired with a re-grade of the p
 | 3 (part 2) | (remaining real Faithfulness errors) | — | tried: 0.90, Correctness −0.05 | ❌ rejected by the regression gate, reverted | — |
 | 4a | Answerable Correctness ≥ 0.85 | 0.70 | **0.79** (two-pass broad answers) | ↗ improved, not yet at the bar; gate flagged m04 (§5) | uncommitted |
 | 4a+ | ("Clawd" written as "Clawdbot": m04, g03) | 2 of 2 answers | 1 of 6 answers | ✅ names rule added | uncommitted |
-| 4b | (Correctness: questions whose chunks lack the answer) | — | judge-free retrieval check done (§5.6) | hybrid search proposed | — |
+| 4b | (Correctness: questions whose chunks lack the answer) | — | hybrid search built; judge-free key-term recall 0.895 → 0.914 (§5.7) | built, to be validated by step 5 | uncommitted |
 | 5 | Every criterion, two full runs in a row | 6 of 11 | — | at the end | — |
 
 ---
@@ -285,6 +285,30 @@ B and E were then graded (Correctness and Faithfulness only) on those same answe
 - **What it would take:** a keyword index per session, built from the stored chunks, merged with the vector candidates before the existing reranker. Every search changes, so it needs a full run.
 - **A side note on the embeddings:** every search needs one call to the free Gemini embedding model (via FreeLLM). Its per-minute limit stopped the first try of this check: "429 quota", cleared after a minute.
 
+### 5.7 Step 4b: hybrid search, built (backend/vector_store.py)
+- **Change:**
+  - `search()` adds the top 20 BM25 keyword hits to the 20 vector candidates (duplicates dropped) before the existing cross-encoder rerank, so the reranker still decides what is kept.
+  - The keyword index is built in memory from the chunks already in Qdrant, once per collection. It is rebuilt when the collection's point count changes, including uploads from another process.
+  - No re-indexing and no new embedding calls. Pure Python, no new dependency.
+- **Switches:** `HYBRID_SEARCH=1` (default; `0` = vector only, the old line is kept as a comment) and `KEYWORD_CANDIDATES=20`. Both are documented in `.env.example`, and each run records them in `run.json` (`config.hybrid_search`).
+- **Judge-free check of the real `search()`:** the 21 answerable questions, k = 10, in-memory Qdrant, the project's own loader (92 chunks). Cost $0.
+
+| | Vector only | **Hybrid** |
+|---|---|---|
+| Mean key-term recall | 0.895 | **0.914** |
+| Time per search | 0.34 s | 0.50 s |
+
+- **Up:**
+  - g25 0.65 → **0.95**
+  - g18 0.78 → 0.95
+  - g20 0.82 → 0.91
+  - g08, g10, g15, g24, g26 up slightly
+- **Down:**
+  - **g13 0.86 → 0.66**
+  - g06 0.91 → 0.84
+  - g05 0.91 → 0.90
+- These numbers differ from §5.6, which used a fixed character budget and the probe's own splitter; the direction is the same. g13 and g06 are the ones to watch in step 5.
+
 ## 6. Files changed in phase 5
 
 | File | Step | Change |
@@ -298,6 +322,8 @@ B and E were then graded (Correctness and Faithfulness only) on those same answe
 | `backend/rag_graph.py` | 4a | two-pass broad answers: `RELEVANT_FACTS_PROMPT` (≤ 12 facts), `BROAD_FROM_FACTS_RULE`, `_length_rule()` |
 | `evaluate.py` | 4a | `--metrics` also on normal runs (final bar PARTIAL) |
 | `backend/rag_graph.py` | 4a+ | names rule in `RELEVANT_FACTS_PROMPT` |
+| `backend/vector_store.py` | 4b | hybrid search: in-memory BM25 index, keyword hits merged before the rerank, `HYBRID_SEARCH` switch |
+| `evaluate.py`, `.env.example` | 4b | hybrid setting recorded in `run.json`; env vars documented |
 | `documents/evaluation_phase4_report.md` | 3 | m01 correction |
 
 ---

@@ -722,6 +722,9 @@ def new_run(args) -> dict:
             "judge": {"primary": judge.model, "fallbacks": list(judge.fallbacks), "strict": args.strict_judge},
             "embedding_model": EMBEDDING_MODEL,
             "reranker": {"enabled": RERANKER_ENABLED, "model": RERANKER_MODEL, "candidates": RERANK_CANDIDATES},
+            # Read from the environment, as backend/vector_store.py does, so grading-only runs need no Qdrant client.
+            "hybrid_search": {"enabled": os.getenv("HYBRID_SEARCH", "1").lower() in ("1", "true", "yes"),
+                              "keyword_candidates": int(os.getenv("KEYWORD_CANDIDATES", "20"))},
             "metric_threshold": METRIC_THRESHOLD,
             "testset_hash": _file_hash(*TESTSET_FILES),
             "limit": args.limit,
