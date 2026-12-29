@@ -726,6 +726,7 @@ def new_run(args) -> dict:
             "testset_hash": _file_hash(*TESTSET_FILES),
             "limit": args.limit,
             "ids": sorted(args.ids) if args.ids else None,
+            "metrics": sorted(args.metrics) if args.metrics else None,
         },
         "routing": None,
         "cases": {},
@@ -814,7 +815,8 @@ def final_bar(run: dict) -> dict:
     measured = [r for r in rows if r["passed"] is not None]
     verdict = ("PASS" if measured and all(r["passed"] for r in measured) and len(measured) == len(rows)
                else "FAIL" if any(r["passed"] is False for r in rows) else "INCOMPLETE")
-    if run["config"].get("ids") or run["config"].get("limit"):
+    if (run["config"].get("ids") or run["config"].get("limit")
+            or (run["config"].get("metrics") and not run["config"].get("regraded_from"))):
         verdict = "PARTIAL"  # a subset of questions is a targeted check, never a final-bar result
     return {"verdict": verdict, "rows": rows}
 
@@ -990,8 +992,8 @@ def main() -> None:
     p.add_argument("--regrade", metavar="RUN_ID",
                    help="new run that re-grades RUN_ID's stored answers with the current judge")
     p.add_argument("--metrics", metavar="NAME,NAME",
-                   help="with --regrade: re-grade only these metrics (e.g. Faithfulness) and copy "
-                        "the source run's other grades")
+                   help="grade only these metrics (e.g. Correctness,Faithfulness); with --regrade "
+                        "the source run's other grades are copied")
     p.add_argument("--compare", metavar="RUN_ID",
                    help="compare this run with RUN_ID (paired) and apply the regression gate")
     args = p.parse_args()
@@ -1010,8 +1012,6 @@ def main() -> None:
         args.ids = ",".join(stored["config"].get("ids") or []) or None
     args.ids = parse_ids(args.ids)
     args.metrics = {m.strip() for m in args.metrics.split(",") if m.strip()} if args.metrics else None
-    if args.metrics and not args.regrade:
-        sys.exit("--metrics only works with --regrade")
     if args.ids is not None and args.only is None:
         has_routing = any(i.startswith("r") for i in args.ids)
         has_rag = any(not i.startswith("r") for i in args.ids)
@@ -1103,6 +1103,8 @@ def main() -> None:
                 if case.get("expected_source"):
                     stored["metrics"]["Source Match"] = source_match({**case, "rag": stored["rag"]})
                 for name, metric in build_metrics(case["type"], args.strict_judge).items():
+                    if args.metrics and name not in args.metrics:
+                        continue  # --metrics: grade only the named metrics
                     done = stored["metrics"].get(name)
                     if done and not done["error"]:
                         continue

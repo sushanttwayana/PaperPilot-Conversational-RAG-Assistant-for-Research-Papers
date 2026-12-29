@@ -685,6 +685,42 @@ ANSWER_LENGTH_RULE = {
 }
 
 
+# Phase 5, step 4a: broad answers in two passes. Phase 4 answers left out facts that were in
+# their chunks (Contextual Recall 1.00 on 10 of the 14 questions below 0.85 Correctness, e.g.
+# g22's "no code review or security audit", g19's "any machine that can run a modern browser").
+# A single "cover every point" rule hardly changed that; first listing every relevant fact,
+# then writing the answer from that list, did. On the phase 4 chunks (same retrieval, only the
+# prompt changed): broad Correctness 0.71 -> 0.80, Faithfulness 0.92 -> 0.95, median ~1,080
+# chars (was ~810). Specific questions keep the single pass with ANSWER_LENGTH_RULE["specific"];
+# ANSWER_LENGTH_RULE["broad"] is still used if the fact list comes back empty.
+# "Exactly as the sources write them": with paraphrased facts, m04 and g03 said "Clawdbot" was
+# too similar to "Claude" where the source says "Clawd" (judged a factual error).
+# Capped at 12: uncapped, g01 (a "compare X with Y" question) listed 40 facts and became a
+# 3,113-character answer that took 124 s; g15 grew to 2,245 characters and lost Correctness.
+RELEVANT_FACTS_PROMPT = """List the facts in the numbered sources below that help answer the question, including the report's own explanation of why it matters or what it shows, if given. At most 12 facts, most important first; merge facts that say the same thing. One fact per line, each with its source number, e.g. "- ... [2]". Use only what the sources state, keep their qualifiers, keep names, titles and quoted terms exactly as the sources write them, and leave out facts about other topics.
+
+Sources:
+{context}
+
+Question: {question}"""
+
+BROAD_FROM_FACTS_RULE = (
+    "This question asks for several points. Start with a direct answer of one or two sentences that "
+    "names the main points. Then a bulleted list, most important first, grouping closely related facts "
+    "into one bullet; each bullet one or two sentences with its citation and the specifics the sources "
+    "give. The list of relevant facts below was taken from the sources for this question: cover every "
+    "one of them.\n\nRelevant facts:\n{facts}"
+)
+
+
+def _length_rule(scope: str, context: str, question: str) -> str:
+    if scope != "broad":
+        return ANSWER_LENGTH_RULE[scope]
+    facts = _normalize_citations(_generate(RELEVANT_FACTS_PROMPT.format(context=context, question=question))).strip()
+    logger.info("FACTS     %d relevant facts listed for the broad answer", facts.count("\n- ") + facts.startswith("-"))
+    return BROAD_FROM_FACTS_RULE.format(facts=facts) if facts else ANSWER_LENGTH_RULE["broad"]
+
+
 def _source_label(doc: Document, i: int) -> str:
     """Citation label for a chunk: page number for documents, URL for web results."""
     if doc.metadata.get("url"):
@@ -782,9 +818,11 @@ def generate_answer_node(state: RAGState) -> dict:
             if not docs:
                 answer = "I don't know the answer."
             else:
+                context = _format_context(docs)
+                # Before step 4a: length_rule=ANSWER_LENGTH_RULE[_scope(state)]
                 prompt = GROUNDED_ANSWER_PROMPT.format(
-                    context=_format_context(docs), question=query,
-                    length_rule=ANSWER_LENGTH_RULE[_scope(state)])
+                    context=context, question=query,
+                    length_rule=_length_rule(_scope(state), context, query))
                 answer = _normalize_citations(_generate(prompt))
                 sources = _cited_sources(answer, docs)
 

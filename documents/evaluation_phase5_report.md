@@ -1,10 +1,10 @@
 # Papeer RAG — Evaluation Report, Phase 5 (one failing check at a time)
 
-**Started:** 24 Dec 2026 · **Last updated:** 25 Dec 2026 (after step 3, part 2)
+**Started:** 24 Dec 2026 · **Last updated:** 26 Dec 2026 (summary: `evaluation_phase5_final_report.md`)
 **Baseline:** phase 4 run `20261223-234150` (see `evaluation_phase4_report.md`)
 **Judge:** Kimi K2.5 on Amazon Bedrock (Flex), the only judge for every metric, as in phase 4
 **Test set:** `bfba9152bcd3`, unchanged
-**Bedrock spend for phase 5 so far:** **≈ $0.80** (month total $1.67; cap $10, target under $5), see §6
+**Bedrock spend for phase 5 so far:** **≈ $1.36** (month total $2.23; cap $10, target under $5), see §7
 
 ---
 
@@ -27,9 +27,11 @@ A change to **how a metric is graded** is always paired with a re-grade of the p
 | 1 | Routing accuracy ≥ 1.00 | 0.95 | **1.00** (3 of 3 runs) | ✅ fixed | `c665337` |
 | 2 | Unanswerable Abstention pass rate = 100% | 80% (old rubric) | 6 of 10 (phase 4 answers under the same grading: 8 of 10; mean 0.71 → 0.73), see §3 | ❌ limited by the judge and retrieval | `ca89a3a` |
 | 2 | Multi-doc "not in paper" (m05) = 100% | 0.60 ❌ | **0.70–0.90 ✅** (5 of 5 runs) | ✅ fixed | `ca89a3a` |
-| 3 (part 1) | Answerable Faithfulness ≥ 0.88 | 0.76 | **0.92** (same answers, fixed metric) | ✅ passes | uncommitted |
+| 3 (part 1) | Answerable Faithfulness ≥ 0.88 | 0.76 | **0.92** (same answers, fixed metric) | ✅ passes | `9ca0a00` |
 | 3 (part 2) | (remaining real Faithfulness errors) | — | tried: 0.90, Correctness −0.05 | ❌ rejected by the regression gate, reverted | — |
-| 4 | Answerable Correctness ≥ 0.85 | 0.70 | 0.70 | next: retrieval | — |
+| 4a | Answerable Correctness ≥ 0.85 | 0.70 | **0.79** (two-pass broad answers) | ↗ improved, not yet at the bar; gate flagged m04 (§5) | uncommitted |
+| 4a+ | ("Clawd" written as "Clawdbot": m04, g03) | 2 of 2 answers | 1 of 6 answers | ✅ names rule added | uncommitted |
+| 4b | (Correctness: questions whose chunks lack the answer) | — | judge-free retrieval check done (§5.6) | hybrid search proposed | — |
 | 5 | Every criterion, two full runs in a row | 6 of 11 | — | at the end | — |
 
 ---
@@ -168,7 +170,122 @@ The remaining embellishments (g17/g19 "broadband", g08) are left as they are. A 
 
 ---
 
-## 5. Files changed in phase 5
+## 5. Step 4a: complete answers (Correctness)
+
+### 5.1 Diagnosis: the facts were retrieved, then left out
+- Of the 14 answerable questions below 0.85 Correctness in phase 4, **10 have Contextual Recall 1.00**: the expected facts were in the chunks.
+- The judge's reasons are nearly all "misses several important elements", not "wrong".
+- Spot check of facts in the chunks but missing from the answer:
+  - g22 "no code review / security audit"
+  - g18 "backlash", "breaking changes"
+  - g19 "any machine that can run a modern browser"
+  - g03 "Molt fits perfectly"
+  - g06 "scheduling"
+- Only g01, g04, g18 and g25 also lack facts in their chunks (left for step 4b).
+- **Why:** the phase 4 rule ("3–8 bullets, leave out loosely related facts") kept broad answers short (median ~810 characters). The Correctness rubric doesn't penalize extra detail, only missing facts. The project's history shows the same trade-off: phase 1 had long answers (median 2,398 characters) and Correctness 0.90 under its judge, and phase 2's cut to ~500 characters dropped it to 0.70.
+- **The user's direction (25 Dec):** answers should be decent enough to cover the user's question, neither too short and vague nor too long.
+
+### 5.2 Choosing the approach without spending on a judge
+Answers were written from the phase 4 chunks (same retrieval, only the prompt changed) for the 23 broad questions. They were scored without a judge:
+- **coverage:** the share of the expected answer's key words that appear in the answer;
+- **facts found:** how many of the 10 spot-checked missing facts appear.
+
+| Version | Coverage | Median chars | Facts found (of 10) |
+|---|---|---|---|
+| Phase 4 stored answers | 0.584 | 813 | 0 |
+| P4 rule, regenerated | 0.569 | 786 | 1 |
+| A: "cover every point" | 0.607 | 918 | 1 |
+| B: A + the report's own conclusion | 0.602 | 901 | 4 |
+| D: B with "5–12 bullets" | 0.608 | 1,122 | 4 |
+| **E: two-pass (list the relevant facts, then write from the list)** | **0.636** | 1,077 | **5** |
+
+B and E were then graded (Correctness and Faithfulness only) on those same answers. Runs `20261225-probeB` and `-probeE`, $0.10.
+
+| | Phase 4 | B | **E** |
+|---|---|---|---|
+| Answerable Correctness (21) | 0.70 | 0.72 | **0.79** |
+| Answerable Faithfulness (21) | 0.92 | 0.91 | **0.95** |
+| m02, m04, f01 Correctness | 0.90 | 0.83 | **1.00** |
+
+### 5.3 Change (backend/rag_graph.py)
+- Broad questions: a first call (`RELEVANT_FACTS_PROMPT`) lists the relevant facts from the chunks, with source numbers and the report's own conclusion if it gives one. **At most 12, most important first.** The answer is then written to cover every listed fact (`BROAD_FROM_FACTS_RULE`).
+- Specific questions keep the single pass. `ANSWER_LENGTH_RULE["broad"]` remains the fallback if the list comes back empty. The old call is kept as a comment.
+- Cost: one extra generator call per broad question (≈ 2–4 s).
+
+### 5.4 Pipeline results (28 questions, fresh retrieval and answers; Correctness, Faithfulness and Answer Relevancy graded)
+
+| | Phase 4 (`20261225-070941`) | Two-pass, uncapped (`20261225-080628`) | **Two-pass, ≤ 12 facts (`20261225-094937`)** |
+|---|---|---|---|
+| Answerable Correctness | 0.70 | 0.73 (n = 20) | **0.79** (10 up, 3 down) |
+| Answerable Faithfulness | 0.92 | 0.95 | **0.95** |
+| Answerable Answer Relevancy | 0.98 | 0.96 | **0.98** |
+| Multi-doc Correctness | 0.88 | 0.90 | 0.75 ⚠️ (m04) |
+| Follow-up Correctness | 0.87 | 0.77 (f03, specific: unchanged code) | **0.87** |
+| Broad answer median / max chars | ~810 / 1,958 | 1,120 / 3,113 | 1,284 / 2,888 |
+| Latency p50 / p95 / max | ~10 / 14 / 14 s | 16 / 22 / **124 s** | **18 / 24 / 28 s** |
+| Pipeline errors | 0 | 1 (g21: Qdrant Cloud disconnect) | 0 |
+| Cost | | $0.16 | $0.18 |
+
+**Notes:**
+- **Without the cap,** g01 (a "compare X with Y" question) listed 40 facts and became a 3,113-character answer that took 124 s; g15 grew to 2,245 characters and lost Correctness. The cap fixed both the latency and g15 (Correctness 1.0).
+- **The uncapped run also lost about 85 minutes to the Mac sleeping mid-run.** Evaluations are now started with `caffeinate -i`.
+- **Biggest gains (phase 4 → capped):**
+  - g15 0.8 → 1.0
+  - g19 0.5 → 0.9
+  - g22 0.7 → 1.0
+  - g02 and g05 0.7 → 0.9
+  - g06 0.6 → 0.9
+  - g25 0.2 → 0.4
+  - g23 0.5 → 0.7 (1.0 in the uncapped run)
+- **Regression gate: FAIL on multi-doc Correctness (n = 4), from m04 alone (1.0 → 0.4):**
+  - **A real slip:** the answer says "Clawdbot" was too similar to "Claude", where the chunk says "Clawd". g03 has the same slip.
+  - **The judge's part:** the judge (who never sees the sources) calls the citation markers and "the Openclaw Research Report" "fabricated sources". How often this happens is to be investigated. Citations are mentioned in about 14 Correctness reasons per run, mostly neutrally.
+- **Still below 0.85:**
+  - g01 0.5 (also too long, 2,888 characters)
+  - g08 0.4
+  - g25 0.4
+  - g03, g04, g18, g26 0.6
+  - g13, g23 0.7
+
+### 5.5 Follow-up: names exactly as the sources write them
+- The fact list paraphrased "Clawd" (the mascot) as "Clawdbot" (the product): "Clawdbot was too similar to Claude" in m04 and g03, which the judge counted as a factual error. The chunk says "Clawd".
+- **Change:** `RELEVANT_FACTS_PROMPT` now says to "keep names, titles and quoted terms exactly as the sources write them".
+- **Test, without a judge (same chunks, 3 new answers each for m04 and g03):** the slip appeared in 1 of 6 answers (m04: 0 of 3), against 2 of 2 before. Cost < $0.01.
+
+### 5.6 Step 4b: retrieval, checked without a judge
+**Where the missing facts are** (PDF text search):
+
+| ID | Missing fact | In the document? | In the chunks? |
+|---|---|---|---|
+| g04 | launch date "November 24" | yes, p. 1 | no |
+| g25 | "GPT 4.5", "acknowledgement" messages | yes, p. 25 (the user-feedback section) | no |
+| g01 | "Heather Adkins" | yes, p. 17 | no |
+| g18 | "backlash", "breaking changes", "pet project" | yes | yes in the latest run, so its gap is in the answer |
+
+**How the check works:**
+- The score is the share of the expected answer's key terms (those that occur in the document) that appear in the context the answer writer gets.
+- All 21 answerable questions, searched with the question as asked.
+- In-memory Qdrant from cached embeddings, the same reranker, and the same context budget (≈ 10,000 characters) for every setting.
+- No judge. Cost < $0.02 (gpt-oss calls for splitting questions).
+
+| Chunk size / overlap | Single search (current) | Question split into 2–4 searches | Hybrid: vector + keyword (BM25) candidates, then rerank |
+|---|---|---|---|
+| **1,000 / 200 (current)** | 0.858 | 0.857 | **0.872** |
+| 600 / 120 | 0.829 | 0.826 | — |
+| 400 / 80 | 0.859 | 0.851 | 0.864 |
+
+**Findings:**
+- **Smaller chunks and split searches give no overall gain.** They trade questions against each other: 400 + split helps g25 (0.49 → 0.76) and g13, but hurts g26, g24 and g15. Smaller chunks would also mean re-indexing every collection. **Not adopted.**
+- **Hybrid search with the current chunks is the only overall gain** (+0.014):
+  - g25 0.49 → **0.92** (finds the p. 25 user-feedback section)
+  - g18 0.75 → 0.95
+  - g08 and g26 up slightly
+  - losses: g20 0.82 → 0.64, g24 0.94 → 0.87
+  - still missed: g01's "Heather Adkins", g04's "November 24"
+- **What it would take:** a keyword index per session, built from the stored chunks, merged with the vector candidates before the existing reranker. Every search changes, so it needs a full run.
+- **A side note on the embeddings:** every search needs one call to the free Gemini embedding model (via FreeLLM). Its per-minute limit stopped the first try of this check: "429 quota", cleared after a minute.
+
+## 6. Files changed in phase 5
 
 | File | Step | Change |
 |---|---|---|
@@ -178,11 +295,14 @@ The remaining embellishments (g17/g19 "broadband", g08) are left as they are. A 
 | `evaluate.py` | 2 | Abstention judge sees the chunks; `REPEATED_METRICS` (median of 3); `--regrade` with `--ids` |
 | `evaluate.py` | 3 | `RawContextFaithfulness`, chunks labelled with their document, `--regrade --metrics` |
 | `backend/rag_graph.py` | 3, part 2 | scope rule in `GROUNDED_ANSWER_PROMPT`, **tried and reverted** (no change remains) |
+| `backend/rag_graph.py` | 4a | two-pass broad answers: `RELEVANT_FACTS_PROMPT` (≤ 12 facts), `BROAD_FROM_FACTS_RULE`, `_length_rule()` |
+| `evaluate.py` | 4a | `--metrics` also on normal runs (final bar PARTIAL) |
+| `backend/rag_graph.py` | 4a+ | names rule in `RELEVANT_FACTS_PROMPT` |
 | `documents/evaluation_phase4_report.md` | 3 | m01 correction |
 
 ---
 
-## 6. API cost (Bedrock estimates; check AWS Cost Explorer)
+## 7. API cost (Bedrock estimates; check AWS Cost Explorer)
 
 | Step | Runs | Cost |
 |---|---|---|
@@ -192,16 +312,21 @@ The remaining embellishments (g17/g19 "broadband", g08) are left as they are. A 
 | 3: Faithfulness check on 6 answers (no project code) | scratch script | ≈ $0.02 |
 | 3: Faithfulness re-grade of phase 4 ×2 | `20261225-070808`, `-070941` | $0.081 |
 | 3, part 2: scope-rule re-test, 28 questions, all metrics | `20261225-071942` | $0.396 |
-| **Phase 5 so far** | | **≈ $0.80** |
-| Month to date (phase 4 + phase 5) | `logs/llm_spend.json` | **$1.67** |
+| 4a: broad-answer prompt tests on stored chunks (no judge) | scratch scripts | ≈ $0.10 |
+| 4a: grading the B and E test answers | `20261225-probeB`, `-probeE` | $0.099 |
+| 4a: pipeline runs, uncapped and capped | `20261225-080628`, `-094937` | $0.337 |
+| 4a+ / 4b: names test, retrieval checks (no judge) | scratch scripts | ≈ $0.02 |
+| **Phase 5 so far** | | **≈ $1.36** |
+| Month to date (phase 4 + phase 5) | `logs/llm_spend.json` | **$2.23** |
 
 ---
 
-## 7. Next
+## 8. Next
 
 1. ~~Step 3, part 2~~: tried and rejected (§4.5).
-2. **Step 4, Correctness 0.70 → 0.85:** retrieval for broad questions (one search per part of the question; smaller chunks), first tuned with a check that needs no judge.
-3. **Step 5:** two full runs with `--compare 20261223-234150`; the system is final only if all 11 criteria pass on both.
+2. **Step 4a follow-ups:** keep names exactly as the sources write them ("Clawd", not "Clawdbot": m04, g03); decide whether the Correctness rubric should say that citation markers and source names are not facts (m04); "compare X with Y" answers are still long (g01, 2,888 characters).
+3. **Step 4b, retrieval:** hybrid search (vector + keyword) is the one option that helped in the judge-free check (§5.6); it awaits the user's decision. Smaller chunks and split searches are not adopted.
+4. **Step 5:** two full runs with `--compare 20261223-234150`; the system is final only if all 11 criteria pass on both.
 
 **Comparability:**
 - Phase 5 numbers use the fixed Faithfulness and Abstention grading.
