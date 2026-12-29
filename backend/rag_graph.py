@@ -1,6 +1,7 @@
 import logging
 import os
 import re
+from collections import Counter
 import sqlite3
 import uuid
 import warnings
@@ -654,6 +655,28 @@ Sources:
 {context}"""
 
 
+# Phase 5, step 5 (run 1, 29 Dec): the related fact now caused most Abstention failures. It
+# was on another aspect than the question (interface *languages* answered with messaging
+# platforms; a *benchmark* score with an overall rating) or added an interpretation ("not a
+# company with a headquarters"). One prompt cannot be both eager (m05 needs its URL) and
+# strict, so a second call checks the candidate and drops it if it is off-aspect. A bare
+# refusal scores better than one with an off-aspect fact.
+RELATED_FACT_CHECK_PROMPT = """A user asked a question that the document cannot answer. Before telling them so, we want to add one related fact from the document. Check the candidate.
+
+Question: {question}
+
+Candidate related fact: {fact}
+
+Sources (the fact cites them by number):
+{context}
+
+Answer YES only if all hold:
+1. It is about the document, paper or product the question names, not another one.
+2. It is on the same aspect as the question, so a reader would find it a useful substitute. A close neighbour is fine. Examples of YES: asked for the number of customers, given an estimate of installations; asked for annual profit, given the product's price; asked for a score on one test, given the score on another test. Examples of NO: asked for a test score, given a general user rating; asked for the list of supported currencies, given a list of payment features; asked for a founding date, given a popularity figure.
+3. The sources state it: it adds no interpretation, conclusion or comparison of its own.
+
+Reply with exactly YES or NO."""
+
 # Length rule per question scope (see question_scope). The 5 Dec evaluation: a single
 # "2-6 sentences" rule fixed padding but made broad answers drop facts (Correctness
 # 0.89 → 0.72, judge: "correct but omits key facts"). Broad answers must be complete —
@@ -771,6 +794,41 @@ def _generate(prompt: str) -> str:
     return msg.content + (TRUNCATION_NOTE if was_truncated(msg) else "")
 
 
+def _related_fact(query: str, docs: list[Document]) -> tuple[str, list[Document]]:
+    """One cited fact on the same aspect as the question, or "", and the chunks its citation
+    numbers refer to (see RELATED_FACT_CHECK_PROMPT).
+
+    Two tries: m05 got no cited fact in 1 of 6 runs from the same chunks (run-to-run
+    variation), so an empty or rejected first reply is asked once more.
+    """
+    titles = {d.metadata.get("title") for d in docs}
+    if len(titles) > 1 and RERANKER_ENABLED:
+        # Several documents (multi-doc session): take facts only from the document most of
+        # the retrieved chunks come from (the searches targeted it; ties go to the reranker's
+        # first). With m05 ("…the Transformer paper…"), a Moltbot chunk with "103,000 GitHub
+        # stars" next to the paper's repository URL made the model answer NONE or quote the
+        # wrong document's stars, and the reranker alone put that Moltbot chunk first.
+        ranked = rerank(query, docs, top_k=len(docs))
+        counts = Counter(d.metadata.get("title") for d in ranked)
+        top = max(counts, key=lambda t: (counts[t], -next(i for i, d in enumerate(ranked)
+                                                          if d.metadata.get("title") == t)))
+        docs = [d for d in ranked if d.metadata.get("title") == top]
+    context = _format_context(docs)
+    for attempt in (1, 2):
+        fact = _normalize_citations(_generate(RELATED_FACTS_PROMPT.format(
+            question=query, context=context))).strip()
+        if not fact or fact.strip(" .").upper() == "NONE" or "[" not in fact:
+            logger.info("RELATED   try %d: no cited fact (%r)", attempt, fact[:80])
+            continue
+        verdict = _generate(RELATED_FACT_CHECK_PROMPT.format(
+            question=query, fact=fact, context=context)).strip().upper()
+        if verdict.startswith("YES"):
+            logger.info("RELATED   try %d: kept %r", attempt, fact[:120])
+            return fact, docs
+        logger.info("RELATED   try %d: dropped (off-aspect or interpreted) %r", attempt, fact[:120])
+    return "", docs
+
+
 def generate_answer_node(state: RAGState) -> dict:
     route = state.get("route")
     query = _question(state)
@@ -805,11 +863,13 @@ def generate_answer_node(state: RAGState) -> dict:
                     seen.add(d.page_content)
                     docs.append(d)
             docs = docs[:CONTEXT_TOP_K]
-            related = ""
-            if docs:
-                related = _normalize_citations(_generate(RELATED_FACTS_PROMPT.format(
-                    question=query, context=_format_context(docs)))).strip()
-            if related and related.strip(" .").upper() != "NONE" and "[" in related:
+            # Before step 5 (one call, no check):
+            # related = ""
+            # if docs:
+            #     related = _normalize_citations(_generate(RELATED_FACTS_PROMPT.format(
+            #         question=query, context=_format_context(docs)))).strip()
+            related, docs = _related_fact(query, docs) if docs else ("", docs)
+            if related:
                 answer += f" What it does say on this topic: {related}"
                 sources = _cited_sources(related, docs)
                 used_docs = docs

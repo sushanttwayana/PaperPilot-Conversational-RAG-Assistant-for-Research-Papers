@@ -32,7 +32,7 @@ A change to **how a metric is graded** is always paired with a re-grade of the p
 | 4a | Answerable Correctness ≥ 0.85 | 0.70 | **0.79** (two-pass broad answers) | ↗ improved, not yet at the bar; gate flagged m04 (§5) | uncommitted |
 | 4a+ | ("Clawd" written as "Clawdbot": m04, g03) | 2 of 2 answers | 1 of 6 answers | ✅ names rule added | uncommitted |
 | 4b | (Correctness: questions whose chunks lack the answer) | — | hybrid search built; judge-free key-term recall 0.895 → 0.914 (§5.7) | built, to be validated by step 5 | uncommitted |
-| 5 | Every criterion, two full runs in a row | 6 of 11 | — | at the end | — |
+| 5 | Every criterion, two full runs in a row | 6 of 11 | run 1 (`20261229-193941`): **8 of 11**, gate PASS (§5.8) | run 2 waits for the Abstention fix | — |
 
 ---
 
@@ -309,6 +309,76 @@ B and E were then graded (Correctness and Faithfulness only) on those same answe
   - g05 0.91 → 0.90
 - These numbers differ from §5.6, which used a fixed character budget and the probe's own splitter; the direction is the same. g13 and g06 are the ones to watch in step 5.
 
+### 5.8 Step 5, run 1: full confirmation run with every change (`20261229-193941`)
+- **Setup:** commit `2593ce9` (hybrid search on), Qdrant Cloud, every metric graded, compared with phase 4 (`20261223-234150`). Run under `caffeinate -i`: answering took 12 min, grading about 16 min. Cost **$0.49**.
+- **Final bar: FAIL, 8 of 11 criteria pass** (phase 4: 6 of 11). **Regression gate: PASS.**
+
+| Criterion | Target | Phase 4 | Run 1 | |
+|---|---|---|---|---|
+| Routing accuracy | ≥ 1.00 | 0.95 | **1.00** (20/20) | ✅ |
+| Answerable Faithfulness | ≥ 0.88 | 0.76 | **0.93** | ✅ |
+| Answerable Correctness | ≥ 0.85 | 0.70 | 0.79 (11 up, 4 down) | ❌ |
+| Answerable Contextual Recall | ≥ 0.90 | 0.93 | 0.92 | ✅ |
+| Unanswerable Abstention pass rate | 100% | 80% | 50% (mean 0.72 → 0.73) | ❌ |
+| Multi-doc Source Match | ≥ 0.90 | 1.00 | 1.00 | ✅ |
+| Multi-doc Correctness | ≥ 0.80 | 0.88 | **0.82** (m04 0.4 → 1.0; m03 0.9 → 0.6) | ✅ |
+| m05 Abstention | 100% | 0.60 | 0.60 | ❌ |
+| Follow-up Correctness | ≥ 0.80 | 0.87 | 0.83 | ✅ |
+| Latency p95 | ≤ 35 s | 14.0 s | 25.8 s | ✅ |
+| Pipeline errors | 0 | 0 | 0 | ✅ |
+
+**Findings:**
+- **Hybrid search, Correctness compared with the step 4a run (`20261225-094937`):**
+  - g25 0.4 → 0.5 and g18 0.6 → 0.7: small gains.
+  - g13 0.7 → 0.8 and g06 0.9 → 1.0: the two watched questions did not suffer.
+  - The answerable mean stayed at 0.79; regeneration noise elsewhere (g15, g19, g10 down; g03, g24, g01 up) cancels it out.
+  - g04 is still 0.6: its launch date is still not retrieved.
+- **The names rule worked:** m04 went from 0.4 to 1.0, and g03 from 0.6 to 1.0.
+- **m05 failed again, from the related-fact step, not from retrieval.**
+  - The rejected chunks were kept, including the tensor2tensor URL. The retry went straight to the web (refused) and found nothing new.
+  - The related-facts call then returned no cited fact, so the refusal was bare: "no context", and 0.60.
+  - In step 2 the same call gave the URL in 5 of 5 runs, so this is run-to-run variation in that one call.
+- **Unanswerable questions: the related-fact sentence now causes most of the failures.**
+  - u01 gave an irrelevant 3.5/5 rating.
+  - u04 gave messaging platforms for a question about interface languages.
+  - u10 added an interpretation ("not a company with a headquarters").
+  - u05 and u06 (0.6) are the judge misreads seen in step 2.
+  - The refusal sentence itself is praised in every reason.
+
+### 5.9 Step 5a: checking the related fact before it is added (backend/rag_graph.py)
+- **Change:**
+  - `_related_fact()` drafts the related fact as before (`RELATED_FACTS_PROMPT`), then a second call (`RELATED_FACT_CHECK_PROMPT`) keeps it only if three things hold: it is about the document the question names; it is on the same aspect, where a close neighbour counts (an estimate of installations for a question about active users); and it adds no interpretation.
+  - An empty or dropped draft is tried once more. Otherwise the refusal is sent bare.
+  - In a multi-document session, facts come only from the document most of the retrieved chunks belong to.
+  - The old one-call code is kept as a comment.
+- **Re-tests (11 questions: u01–u10 and m05, graded for Abstention, against run 1):**
+
+| Version | Unanswerable mean / pass | m05 | Run |
+|---|---|---|---|
+| Run 1 (no check) | 0.73 / 5 of 10 | 0.60 | `20261229-193941` |
+| Strict check | 0.74 / 6 of 10 | 0.60 | `20261229-204326` |
+| **Check with "close neighbour" examples + document scope** | **0.77 / 8 of 10** | 0.60 | `20261229-205038` |
+| **Same + facts from one document in multi-doc sessions (kept)** | **0.76 / 7 of 10** | 0.60 | `20261229-210441` |
+
+- **What the check fixed:**
+  - u01, u04, u05 and u10 now get a bare refusal instead of an off-aspect fact: 0.6 → 0.7–0.9.
+  - u02 kept its "pet project / no commercial support" fact: 1.0.
+- **What still fails:**
+  - **u08 (0.6):** the check calls "tens of thousands of active deployments" "not the same metric as daily active users", although the expected answer asks for exactly that fact.
+  - **u06 (0.6):** pricing for a revenue question is dropped.
+  - **m05 (0.6):** in a two-document session, hybrid search brings in the report's "103,000 GitHub stars" chunk next to the paper's repository URL, and the draft answers NONE.
+- **Tried and not kept**, judge-free probes on run 1's facts:
+  - A looser aspect rule ("never reject a fact for not being the exact metric") let u01's rating and u10's interpretation through 1–2 times in 3.
+  - A majority of 3 check votes did not settle the boundary cases (u01, u08, u10 flip between versions).
+  - A document line in `RELATED_FACTS_PROMPT` made m05 answer NONE more often. It was removed; the document is now chosen in code (above).
+- **Last re-test (`20261229-210441`):**
+  - **The document filter works:** m05's draft is now the paper's repository URL on both tries. Before, it was NONE or Moltbot's stars.
+  - **The check then drops it** as not the star count, so m05 stays at 0.60.
+  - u10's interpretation was kept this time (0.8 → 0.4), and u04, u07 and u09 rose.
+  - 7 of 10 against 8 of 10 is within the ±1 question that one regenerated run moves.
+- **Conclusion:** one model call cannot reliably decide the boundary cases. Tuning further on these 11 questions would fit the test set, so it stopped here.
+- **Cost:** ≈ $0.25 (three 11-question runs, $0.19; probes, $0.06).
+
 ## 6. Files changed in phase 5
 
 | File | Step | Change |
@@ -322,6 +392,7 @@ B and E were then graded (Correctness and Faithfulness only) on those same answe
 | `backend/rag_graph.py` | 4a | two-pass broad answers: `RELEVANT_FACTS_PROMPT` (≤ 12 facts), `BROAD_FROM_FACTS_RULE`, `_length_rule()` |
 | `evaluate.py` | 4a | `--metrics` also on normal runs (final bar PARTIAL) |
 | `backend/rag_graph.py` | 4a+ | names rule in `RELEVANT_FACTS_PROMPT` |
+| `backend/rag_graph.py` | 5a | `_related_fact()`: related-fact check (`RELATED_FACT_CHECK_PROMPT`), one retry, facts from one document in multi-doc sessions |
 | `backend/vector_store.py` | 4b | hybrid search: in-memory BM25 index, keyword hits merged before the rerank, `HYBRID_SEARCH` switch |
 | `evaluate.py`, `.env.example` | 4b | hybrid setting recorded in `run.json`; env vars documented |
 | `documents/evaluation_phase4_report.md` | 3 | m01 correction |
