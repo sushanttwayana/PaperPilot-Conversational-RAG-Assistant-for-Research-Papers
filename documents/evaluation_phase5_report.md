@@ -4,7 +4,7 @@
 **Baseline:** phase 4 run `20261223-234150` (see `evaluation_phase4_report.md`)
 **Judge:** Kimi K2.5 on Amazon Bedrock (Flex), the only judge for every metric, as in phase 4
 **Test set:** `bfba9152bcd3`, unchanged
-**Bedrock spend for phase 5 so far:** **≈ $1.36** (month total $2.23; cap $10, target under $5), see §7
+**Bedrock spend for phase 5:** **≈ $2.61** (month total $3.48; cap $10, target under $5), see §7
 
 ---
 
@@ -32,7 +32,7 @@ A change to **how a metric is graded** is always paired with a re-grade of the p
 | 4a | Answerable Correctness ≥ 0.85 | 0.70 | **0.79** (two-pass broad answers) | ↗ improved, not yet at the bar; gate flagged m04 (§5) | uncommitted |
 | 4a+ | ("Clawd" written as "Clawdbot": m04, g03) | 2 of 2 answers | 1 of 6 answers | ✅ names rule added | uncommitted |
 | 4b | (Correctness: questions whose chunks lack the answer) | — | hybrid search built; judge-free key-term recall 0.895 → 0.914 (§5.7) | built, to be validated by step 5 | uncommitted |
-| 5 | Every criterion, two full runs in a row | 6 of 11 | run 1 (`20261229-193941`): **8 of 11**, gate PASS (§5.8) | run 2 waits for the Abstention fix | — |
+| 5 | Every criterion, two full runs in a row | 6 of 11 | run 1 (`20261229-193941`): 8 of 11, gate PASS (§5.8); **run 2 (`20261229-224625`): 8 of 11**, gate flags Contextual Precision (§5.10) | final bar not met: 3 criteria held back by the judge, the test set and retrieval | `2043373` |
 
 ---
 
@@ -379,6 +379,37 @@ B and E were then graded (Correctness and Faithfulness only) on those same answe
 - **Conclusion:** one model call cannot reliably decide the boundary cases. Tuning further on these 11 questions would fit the test set, so it stopped here.
 - **Cost:** ≈ $0.25 (three 11-question runs, $0.19; probes, $0.06).
 
+### 5.10 Step 5, run 2: final confirmation run (`20261229-224625`)
+- **Setup:** commit `2043373`, with every phase 5 change including step 5a. Same setup as run 1. Cost **$0.51**.
+- **Final bar: FAIL, 8 of 11 pass**, the same 8 as in run 1.
+
+| Criterion | Target | Phase 4 | Run 1 | **Run 2** |
+|---|---|---|---|---|
+| Routing accuracy | ≥ 1.00 | 0.95 | 1.00 | **1.00** ✅ |
+| Answerable Faithfulness | ≥ 0.88 | 0.76 | 0.93 | **0.92** ✅ |
+| Answerable Correctness | ≥ 0.85 | 0.70 | 0.79 | **0.82** ❌ |
+| Answerable Contextual Recall | ≥ 0.90 | 0.93 | 0.92 | **0.92** ✅ |
+| Unanswerable Abstention pass rate | 100% | 80% | 50% | **80%** ❌ |
+| Multi-doc Source Match | ≥ 0.90 | 1.00 | 1.00 | **1.00** ✅ |
+| Multi-doc Correctness | ≥ 0.80 | 0.88 | 0.82 | **0.82** ✅ |
+| m05 Abstention | 100% | 0.60 | 0.60 | **0.60** ❌ |
+| Follow-up Correctness | ≥ 0.80 | 0.87 | 0.83 | **0.97** ✅ |
+| Latency p95 | ≤ 35 s | 14.0 s | 25.8 s | **25.1 s** ✅ |
+| Pipeline errors | 0 | 0 | 0 | **0** ✅ |
+
+- **Correctness 0.82** (13 up, 2 down against phase 4) is the best full-run value in phase 5. It is still below the bar on:
+  - g08 0.5
+  - g04, g25, g26 0.6
+  - g01, g03, g19 0.7
+  - g02, g13 0.8
+- **Unanswerable Abstention, mean 0.79, 8 of 10 pass:**
+  - fails: u08 0.6 (deployments estimate dropped by the check) and u06 0.6
+  - u01, u04 and u10 are now 0.8–0.9
+- **m05: 0.60,** a bare refusal: the check drops the repository URL.
+- **Regression gate: FAIL on Contextual Precision,** 0.868 → 0.815, the gate's −0.05 limit. Run 1 already showed 0.835.
+  - Retrieval did not change between runs 1 and 2, so the drop comes from step 4b's hybrid search: keyword hits ranked above vector hits that the judge counts as more relevant (g09 1.00 → 0.58, g05 0.96 → 0.78, g23 0.92 → 0.70).
+  - Contextual Precision is not a final-bar criterion, and Contextual Recall and Correctness held or rose. It is recorded as the cost of hybrid search; `HYBRID_SEARCH=0` turns it off.
+
 ## 6. Files changed in phase 5
 
 | File | Step | Change |
@@ -413,8 +444,9 @@ B and E were then graded (Correctness and Faithfulness only) on those same answe
 | 4a: grading the B and E test answers | `20261225-probeB`, `-probeE` | $0.099 |
 | 4a: pipeline runs, uncapped and capped | `20261225-080628`, `-094937` | $0.337 |
 | 4a+ / 4b: names test, retrieval checks (no judge) | scratch scripts | ≈ $0.02 |
-| **Phase 5 so far** | | **≈ $1.36** |
-| Month to date (phase 4 + phase 5) | `logs/llm_spend.json` | **$2.23** |
+| 5: full run 1, three 11-question re-tests, probes, full run 2 | `20261229-193941`, `-204326`, `-205038`, `-210441`, `-224625` | ≈ $1.25 |
+| **Phase 5 total** | | **≈ $2.61** |
+| Month to date (phase 4 + phase 5) | `logs/llm_spend.json` | **$3.48** |
 
 ---
 
